@@ -46,6 +46,7 @@ type
     Root: string;
     NameTemplate: string;
     FolderTemplate: string;
+    DeviceProfile: TDeviceProfile;
     RenameFiles: Boolean;
     OrganizeFolders: Boolean;
     VerifyID3: Boolean;
@@ -54,6 +55,7 @@ type
     UnchangedCount: Integer;
     BlockedCount: Integer;
     DirectoriesToCreate: TStringArray;
+    Warnings: TStringArray;
     Items: TRehearsalItems;
   end;
 
@@ -137,9 +139,11 @@ type
     function IdentifyTrackAudio(TrackIndex: Integer; const AcoustIDKey, FPCalcPath, Contact: string): TRecordings;
 
     function RehearseApply(Fields: TTagFields; RenameFiles, OrganizeFolders, VerifyID3: Boolean;
-      const NameTemplateOverride: string = ''; const FolderTemplateOverride: string = ''): TRehearsalReport;
+      const NameTemplateOverride: string = ''; const FolderTemplateOverride: string = '';
+      const DeviceProfileOverride: string = ''): TRehearsalReport;
     function ApplyChanges(Fields: TTagFields; RenameFiles, OrganizeFolders: Boolean;
-      const NameTemplateOverride: string = ''; const FolderTemplateOverride: string = ''): TLibraryOperation;
+      const NameTemplateOverride: string = ''; const FolderTemplateOverride: string = '';
+      const DeviceProfileOverride: string = ''): TLibraryOperation;
 
     function ListHistories(const RootPath: string = ''): THistoryEntries;
     function RehearseUndo(const ManifestPath: string): TUndoRehearsalReport;
@@ -635,7 +639,7 @@ begin
     raise Exception.Create(Problem);
   if not ValidCoverThumbnail(Response.Body) then
     raise Exception.Create('A resposta do catálogo não é uma miniatura JPEG/PNG válida.');
-  CoverData := NormalizeCover(Response.Body, Description);
+  CoverData := NormalizeCover(Response.Body, Description, Preferences.DeviceProfile);
 end;
 
 procedure TLibraryService.AttachOnlineCover(TrackIndex: Integer; const ReleaseID, Contact: string;
@@ -663,7 +667,7 @@ begin
     raise Exception.Create('Índice de faixa inválido.');
   if not FileExists(ImagePath) then
     raise Exception.Create('Imagem de capa não encontrada: ' + ImagePath);
-  Data := LoadCoverFile(ImagePath, Description);
+  Data := LoadCoverFile(ImagePath, Description, Preferences.DeviceProfile);
   Tracks[TrackIndex].ProposedCoverData := Data;
   Tracks[TrackIndex].CoverDescription := Description;
   Tracks[TrackIndex].CoverSource := ExpandFileName(ImagePath);
@@ -770,12 +774,15 @@ end;
 function TLibraryService.RehearseApply(Fields: TTagFields;
   RenameFiles, OrganizeFolders, VerifyID3: Boolean;
   const NameTemplateOverride: string = '';
-  const FolderTemplateOverride: string = ''): TRehearsalReport;
+  const FolderTemplateOverride: string = '';
+  const DeviceProfileOverride: string = ''): TRehearsalReport;
 var
   CopyTracks: TTracks;
-  NameTpl, FolderTpl, Err, Dir, CurrentDir, RootDir, Reason: string;
-  I, N, D: Integer;
+  NameTpl, FolderTpl, Err, Dir, CurrentDir, RootDir, Reason, CoverDesc: string;
+  I, N, D, W: Integer;
   UseFolders: Boolean;
+  Profile: TDeviceProfile;
+  CW, CH: LongWord;
   Item: TRehearsalItem;
   Mem: TMemoryStream;
   DirsToCreate, SeenTargets: TStringList;
@@ -862,13 +869,26 @@ begin
       raise Exception.Create(Err);
   end;
 
+  if Trim(DeviceProfileOverride) <> '' then
+    Profile := StrToDeviceProfile(DeviceProfileOverride)
+  else
+    Profile := Preferences.DeviceProfile;
+
   RootDir := ExcludeTrailingPathDelimiter(ExpandFileName(Preferences.Root));
   Result.Root := RootDir;
   Result.NameTemplate := NameTpl;
   Result.FolderTemplate := FolderTpl;
+  Result.DeviceProfile := Profile;
   Result.RenameFiles := RenameFiles;
   Result.OrganizeFolders := UseFolders;
   Result.VerifyID3 := VerifyID3;
+
+  if (Profile = dpSnowSkyEchoMini) and (Length(Tracks) > 8192) then
+  begin
+    W := Length(Result.Warnings);
+    SetLength(Result.Warnings, W + 1);
+    Result.Warnings[W] := Format('Biblioteca com %d faixas excede o limite típico de 8192 do SnowSky Echo Mini.', [Length(Tracks)]);
+  end;
 
   CopyTracks := Copy(Tracks, 0, Length(Tracks));
   if RenameFiles or UseFolders then
@@ -985,6 +1005,19 @@ begin
 
       if (tfCover in Fields) and (CopyTracks[I].ProposedCoverData <> '') then
       begin
+        if (Profile = dpSnowSkyEchoMini) and
+           (not IsBaselineJPEG(CopyTracks[I].ProposedCoverData) or
+            not GetImageDimensions(CopyTracks[I].ProposedCoverData, CW, CH) or
+            (CW <> 500) or (CH <> 500)) then
+        begin
+          try
+            CopyTracks[I].ProposedCoverData := NormalizeCover(CopyTracks[I].ProposedCoverData, CoverDesc, dpSnowSkyEchoMini);
+            CopyTracks[I].CoverDescription := CoverDesc;
+          except
+            on E: Exception do
+              AppendBlock('Capa inválida para Echo Mini: ' + E.Message);
+          end;
+        end;
         Item.WillUpdateCover := True;
         Item.CoverAfter := CopyTracks[I].CoverDescription;
       end
@@ -996,7 +1029,7 @@ begin
         Mem := TMemoryStream.Create;
         try
           try
-            WriteTagCopy(Item.SourcePath, Mem, CopyTracks[I], Fields, nil);
+            WriteTagCopy(Item.SourcePath, Mem, CopyTracks[I], Fields, nil, Profile);
           except
             on E: Exception do
               AppendBlock('Verificação ID3 falhou: ' + E.Message);
@@ -1101,9 +1134,13 @@ end;
 function TLibraryService.ApplyChanges(Fields: TTagFields;
   RenameFiles, OrganizeFolders: Boolean;
   const NameTemplateOverride: string = '';
-  const FolderTemplateOverride: string = ''): TLibraryOperation;
+  const FolderTemplateOverride: string = '';
+  const DeviceProfileOverride: string = ''): TLibraryOperation;
 var
-  NameTpl, FolderTpl: string;
+  NameTpl, FolderTpl, CoverDesc: string;
+  Profile: TDeviceProfile;
+  I: Integer;
+  CW, CH: LongWord;
 begin
   NameTpl := Trim(NameTemplateOverride);
   if NameTpl = '' then
@@ -1115,8 +1152,26 @@ begin
   if FolderTpl = '' then
     FolderTpl := Preferences.FolderTemplate;
 
+  if Trim(DeviceProfileOverride) <> '' then
+    Profile := StrToDeviceProfile(DeviceProfileOverride)
+  else
+    Profile := Preferences.DeviceProfile;
+
+  if (Profile = dpSnowSkyEchoMini) and (tfCover in Fields) then
+  begin
+    for I := 0 to High(Tracks) do
+      if Tracks[I].Selected and (Tracks[I].ProposedCoverData <> '') and
+         (not IsBaselineJPEG(Tracks[I].ProposedCoverData) or
+          not GetImageDimensions(Tracks[I].ProposedCoverData, CW, CH) or
+          (CW <> 500) or (CH <> 500)) then
+      begin
+        Tracks[I].ProposedCoverData := NormalizeCover(Tracks[I].ProposedCoverData, CoverDesc, dpSnowSkyEchoMini);
+        Tracks[I].CoverDescription := CoverDesc;
+      end;
+  end;
+
   Result := TLibraryOperation.CreatePlan(Tracks, Preferences.Root, NameTpl,
-    Fields, RenameFiles, FolderTpl, OrganizeFolders);
+    Fields, RenameFiles, FolderTpl, OrganizeFolders, Profile);
   try
     Result.Apply(nil);
     if Result.Manifest <> '' then

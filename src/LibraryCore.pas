@@ -8,6 +8,8 @@ uses
   Classes, SysUtils;
 
 type
+  TDeviceProfile = (dpStandard, dpSnowSkyEchoMini);
+
   TTrack = record
     Path: string;
     Title: string;
@@ -47,8 +49,30 @@ function NormalizeText(const S: string): string;
 function SafeName(S: string): string;
 procedure Suggest(var T: TTrack);
 procedure ReadTags(var T: TTrack);
+function DeviceProfileToStr(Profile: TDeviceProfile): string;
+function StrToDeviceProfile(const S: string): TDeviceProfile;
 
 implementation
+
+function DeviceProfileToStr(Profile: TDeviceProfile): string;
+begin
+  case Profile of
+    dpSnowSkyEchoMini: Result := 'snowsky_echo_mini';
+  else
+    Result := 'standard';
+  end;
+end;
+
+function StrToDeviceProfile(const S: string): TDeviceProfile;
+var
+  Key: string;
+begin
+  Key := LowerCase(Trim(S));
+  if (Key = 'snowsky_echo_mini') or (Key = 'echo_mini') or (Key = 'echomini') then
+    Result := dpSnowSkyEchoMini
+  else
+    Result := dpStandard;
+end;
 
 function NormalizeText(const S: string): string;
 var

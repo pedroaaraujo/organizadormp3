@@ -13,6 +13,7 @@ type
     NameTemplate: string;
     FolderTemplate: string;
     OrganizeFolders: Boolean;
+    DeviceProfile: TDeviceProfile;
     Root: string;
     History: string;
     ProxyHost: string;
@@ -63,6 +64,7 @@ begin
     PrefsObj.Add('NameTemplate', Preferences.NameTemplate);
     PrefsObj.Add('FolderTemplate', Preferences.FolderTemplate);
     PrefsObj.Add('OrganizeFolders', Preferences.OrganizeFolders);
+    PrefsObj.Add('DeviceProfile', DeviceProfileToStr(Preferences.DeviceProfile));
     PrefsObj.Add('Root', Preferences.Root);
     PrefsObj.Add('History', Preferences.History);
     PrefsObj.Add('ProxyHost', Preferences.ProxyHost);
@@ -202,6 +204,7 @@ begin
     TempPrefs.NameTemplate := PrefsObj.Get('NameTemplate', '');
     TempPrefs.FolderTemplate := PrefsObj.Get('FolderTemplate', '');
     TempPrefs.OrganizeFolders := PrefsObj.Get('OrganizeFolders', False);
+    TempPrefs.DeviceProfile := StrToDeviceProfile(PrefsObj.Get('DeviceProfile', 'standard'));
     TempPrefs.Root := PrefsObj.Get('Root', '');
     TempPrefs.History := PrefsObj.Get('History', '');
     TempPrefs.ProxyHost := PrefsObj.Get('ProxyHost', '');

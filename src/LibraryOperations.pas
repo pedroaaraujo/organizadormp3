@@ -27,6 +27,7 @@ type
     FFolder: string;
     FManifest: string;
     FFields: TTagFields;
+    FDeviceProfile: TDeviceProfile;
     FItems: TOperationItems;
     FDoneCount: LongInt;
     FLock: TFileStream;
@@ -42,7 +43,8 @@ type
   public
     constructor CreatePlan(const Tracks: TTracks; const Root, Template: string;
       Fields: TTagFields; RenameFiles: Boolean;
-      const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
+      const FolderTemplate: string = ''; OrganizeFolders: Boolean = False;
+      DeviceProfile: TDeviceProfile = dpStandard);
     constructor Load(const Manifest: string);
     destructor Destroy; override;
     procedure Apply(Stop: TStopCheck = nil);
@@ -110,7 +112,8 @@ end;
 
 constructor TLibraryOperation.CreatePlan(const Tracks: TTracks; const Root, Template: string;
   Fields: TTagFields; RenameFiles: Boolean;
-  const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
+  const FolderTemplate: string = ''; OrganizeFolders: Boolean = False;
+  DeviceProfile: TDeviceProfile = dpStandard);
 var
   CopyTracks: TTracks;
   I, J, N: Integer;
@@ -120,6 +123,7 @@ begin
   inherited Create;
   FRoot := ExcludeTrailingPathDelimiter(ExpandFileName(Root));
   FFields := Fields;
+  FDeviceProfile := DeviceProfile;
   UseFolders := OrganizeFolders and (Trim(FolderTemplate) <> '');
 
   if (Fields = []) and not RenameFiles and not UseFolders then
@@ -470,7 +474,7 @@ begin
   begin
     Output := TExclusiveStream.Create(StagePath);
     try
-      WriteTagCopy(Backup(Index), Output, Item.Proposal, FFields, Stop);
+      WriteTagCopy(Backup(Index), Output, Item.Proposal, FFields, Stop, FDeviceProfile);
       Output.Flush;
     finally
       Output.Free;

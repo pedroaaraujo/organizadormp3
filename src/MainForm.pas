@@ -956,7 +956,7 @@ begin
   RefreshPlan;
   Dialog := TOperationForm.CreateApply(
     Self, FTracks, FRootPath, FActiveTemplate,
-    FActiveFolderTemplate, FOrganizeFolders
+    FActiveFolderTemplate, FOrganizeFolders, FPreferences.DeviceProfile
   );
   try
     Dialog.ShowModal;
@@ -1022,7 +1022,7 @@ begin
     if Picker.Execute then
     begin
       try
-        Data := LoadCoverFile(Picker.FileName, Description);
+        Data := LoadCoverFile(Picker.FileName, Description, FPreferences.DeviceProfile);
         if ConfirmCover(Self, Data, Description) then
         begin
           FTracks[FCurrent].ProposedCoverData := Data;

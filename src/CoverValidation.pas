@@ -5,12 +5,15 @@ unit CoverValidation;
 interface
 
 function ValidCoverThumbnail(const Data: RawByteString; MaxDimension: LongWord = 1600): Boolean;
+function GetImageDimensions(const Data: RawByteString; out Width, Height: LongWord): Boolean;
+function IsBaselineJPEG(const Data: RawByteString): Boolean;
 
 implementation
 
-function ValidCoverThumbnail(const Data: RawByteString; MaxDimension: LongWord): Boolean;
+function ParseImageHeader(const Data: RawByteString; out Width, Height: LongWord;
+  out IsJPEG, IsProgressive: Boolean): Boolean;
 var
-  P, SegmentLength, Marker, W, H: LongWord;
+  P, SegmentLength, Marker: LongWord;
 
   function ByteAt(Index: LongWord): LongWord;
   begin
@@ -28,13 +31,13 @@ var
               (ByteAt(Index + 2) shl 8) or ByteAt(Index + 3);
   end;
 
-  function SafeDimensions: Boolean;
-  begin
-    Result := (W > 0) and (H > 0) and (W <= MaxDimension) and (H <= MaxDimension);
-  end;
-
 begin
   Result := False;
+  Width := 0;
+  Height := 0;
+  IsJPEG := False;
+  IsProgressive := False;
+
   if (Length(Data) < 24) or (Length(Data) > 4 * 1024 * 1024) then
     Exit;
 
@@ -42,14 +45,15 @@ begin
   begin
     if (BE32(9) <> 13) or (Copy(Data, 13, 4) <> 'IHDR') then
       Exit;
-    W := BE32(17);
-    H := BE32(21);
-    Exit(SafeDimensions);
+    Width := BE32(17);
+    Height := BE32(21);
+    Exit((Width > 0) and (Height > 0));
   end;
 
   if Copy(Data, 1, 2) <> #$FF#$D8 then
     Exit;
 
+  IsJPEG := True;
   P := 3;
   while P < LongWord(Length(Data)) do
   begin
@@ -78,13 +82,38 @@ begin
     begin
       if SegmentLength < 8 then
         Exit;
-      H := BE16(P + 3);
-      W := BE16(P + 5);
-      Exit(SafeDimensions);
+      Height := BE16(P + 3);
+      Width := BE16(P + 5);
+      IsProgressive := Marker = $C2;
+      Exit((Width > 0) and (Height > 0));
     end;
 
     Inc(P, SegmentLength);
   end;
+end;
+
+function ValidCoverThumbnail(const Data: RawByteString; MaxDimension: LongWord): Boolean;
+var
+  W, H: LongWord;
+  IsJPEG, IsProg: Boolean;
+begin
+  Result := ParseImageHeader(Data, W, H, IsJPEG, IsProg) and
+            (W > 0) and (H > 0) and (W <= MaxDimension) and (H <= MaxDimension);
+end;
+
+function GetImageDimensions(const Data: RawByteString; out Width, Height: LongWord): Boolean;
+var
+  IsJPEG, IsProg: Boolean;
+begin
+  Result := ParseImageHeader(Data, Width, Height, IsJPEG, IsProg);
+end;
+
+function IsBaselineJPEG(const Data: RawByteString): Boolean;
+var
+  W, H: LongWord;
+  IsJPEG, IsProg: Boolean;
+begin
+  Result := ParseImageHeader(Data, W, H, IsJPEG, IsProg) and IsJPEG and not IsProg;
 end;
 
 end.

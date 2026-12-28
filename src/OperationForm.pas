@@ -49,6 +49,7 @@ type
     FManifest: string;
     FTemplate: string;
     FFolderTemplate: string;
+    FDeviceProfile: TDeviceProfile;
     FUndo: Boolean;
     FOperation: TLibraryOperation;
     FJob: TOperationJob;
@@ -60,7 +61,8 @@ type
   public
     constructor CreateApply(AOwner: TComponent; const Tracks: TTracks;
       const Root, Template: string;
-      const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
+      const FolderTemplate: string = ''; OrganizeFolders: Boolean = False;
+      DeviceProfile: TDeviceProfile = dpStandard);
     constructor CreateUndo(AOwner: TComponent; const Manifest: string);
     destructor Destroy; override;
     function HistoryPath: string;
@@ -91,16 +93,21 @@ end;
 
 constructor TOperationForm.CreateApply(AOwner: TComponent; const Tracks: TTracks;
   const Root, Template: string;
-  const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
+  const FolderTemplate: string = ''; OrganizeFolders: Boolean = False;
+  DeviceProfile: TDeviceProfile = dpStandard);
 begin
   inherited Create(AOwner);
   FTracks := Copy(Tracks, 0, Length(Tracks));
   FRoot := Root;
   FTemplate := Template;
   FFolderTemplate := Trim(FolderTemplate);
+  FDeviceProfile := DeviceProfile;
   FUndo := False;
 
-  Caption := 'Ensaio e aplicação — revisão final';
+  if FDeviceProfile = dpSnowSkyEchoMini then
+    Caption := 'Ensaio e aplicação — Perfil SnowSky Echo Mini'
+  else
+    Caption := 'Ensaio e aplicação — revisão final';
   SetupGridHeaders;
 
   chkOrganizeFolders.Enabled := FFolderTemplate <> '';
@@ -192,6 +199,7 @@ begin
     Service.Preferences.NameTemplate := FTemplate;
     Service.Preferences.FolderTemplate := FFolderTemplate;
     Service.Preferences.OrganizeFolders := chkOrganizeFolders.Checked;
+    Service.Preferences.DeviceProfile := FDeviceProfile;
 
     try
       Report := Service.RehearseApply(
@@ -359,7 +367,7 @@ begin
       FreeAndNil(FOperation);
       FOperation := TLibraryOperation.CreatePlan(
         FTracks, FRoot, FTemplate, SelectedFields,
-        chkRename.Checked, FFolderTemplate, chkOrganizeFolders.Checked
+        chkRename.Checked, FFolderTemplate, chkOrganizeFolders.Checked, FDeviceProfile
       );
     end
     else if not Assigned(FOperation) then

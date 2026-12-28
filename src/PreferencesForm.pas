@@ -19,6 +19,8 @@ type
     lblFolderTemplate: TLabel;
     cbFolderTemplate: TComboBox;
     lblFolderHint: TLabel;
+    lblDeviceProfile: TLabel;
+    cbDeviceProfile: TComboBox;
     lblSessionInfo: TLabel;
     edtSessionPath: TEdit;
     lblPrivacy: TLabel;
@@ -68,7 +70,7 @@ implementation
 {$R *.lfm}
 
 uses
-  fpjson, CatalogClient, LibraryReview, HTTPSProxy;
+  fpjson, LibraryCore, CatalogClient, LibraryReview, HTTPSProxy;
 
 function TPreferencesForm.DetectMcpExecutable: string;
 var
@@ -101,6 +103,10 @@ begin
     cbFolderTemplate.Text := P.FolderTemplate
   else
     cbFolderTemplate.Text := DefaultFolderTemplate;
+  if P.DeviceProfile = dpSnowSkyEchoMini then
+    cbDeviceProfile.ItemIndex := 1
+  else
+    cbDeviceProfile.ItemIndex := 0;
 
   SessPath := SessionPath;
   edtSessionPath.Text := SessPath;
@@ -213,6 +219,10 @@ begin
   FPrefs.NameTemplate := Trim(cbNameTemplate.Text);
   FPrefs.FolderTemplate := CleanFolder;
   FPrefs.OrganizeFolders := chkOrganizeFolders.Checked and (CleanFolder <> '');
+  if cbDeviceProfile.ItemIndex = 1 then
+    FPrefs.DeviceProfile := dpSnowSkyEchoMini
+  else
+    FPrefs.DeviceProfile := dpStandard;
   FPrefs.Contact := CleanContact;
   FPrefs.AcoustIDKey := Trim(edtAcoustIDKey.Text);
   FPrefs.FPCalcPath := Trim(edtFPCalcPath.Text);

@@ -245,6 +245,7 @@ begin
   Result.Add('root', Report.Root);
   Result.Add('name_template', Report.NameTemplate);
   Result.Add('folder_template', Report.FolderTemplate);
+  Result.Add('device_profile', DeviceProfileToStr(Report.DeviceProfile));
   Result.Add('rename_files', Report.RenameFiles);
   Result.Add('organize_folders', Report.OrganizeFolders);
   Result.Add('verify_id3', Report.VerifyID3);
@@ -252,6 +253,11 @@ begin
   Result.Add('ready_count', Report.ReadyCount);
   Result.Add('unchanged_count', Report.UnchangedCount);
   Result.Add('blocked_count', Report.BlockedCount);
+
+  DirsArr := TJSONArray.Create;
+  for I := 0 to High(Report.Warnings) do
+    DirsArr.Add(Report.Warnings[I]);
+  Result.Add('warnings', DirsArr);
 
   DirsArr := TJSONArray.Create;
   for I := 0 to High(Report.DirectoriesToCreate) do

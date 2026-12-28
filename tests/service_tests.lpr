@@ -6,7 +6,7 @@ uses
   {$IFDEF UNIX}cthreads, cwstring,{$ENDIF}
   Classes, SysUtils, FPImage, FPWritePNG,
   LibraryCore, LibraryReview, LibraryOperations, LibraryService,
-  FileSafety, TagWriter, ReviewWorkflow, CoverProcessor;
+  FileSafety, TagWriter, ReviewWorkflow, CoverProcessor, CoverValidation;
 
 var
   Root, SessionFile, CoverPath, Audio, OrigHash, ManifestPath, TargetPath, Err: string;
@@ -19,6 +19,10 @@ var
   T: TTrack;
   Checks, Updated, Idx1: Integer;
   Desc: string;
+  RawPNG, EchoCover, DirtyFrames, DirtyMP3, OutMP3: RawByteString;
+  CW, CH: LongWord;
+  OutMem: TMemoryStream;
+  EchoTrack: TTrack;
 
 procedure Check(OK: Boolean; const Msg: string);
 begin
@@ -52,6 +56,20 @@ begin
       S.WriteBuffer(Data[1], Length(Data));
   finally
     S.Free;
+  end;
+end;
+
+function MakeFourSize(N: Integer; Sync: Boolean): RawByteString;
+var
+  I, Shift: Integer;
+begin
+  Result := '';
+  SetLength(Result, 4);
+  if Sync then Shift := 7 else Shift := 8;
+  for I := 4 downto 1 do
+  begin
+    Result[I] := Chr(N and ((1 shl Shift) - 1));
+    N := N shr Shift;
   end;
 end;
 
@@ -259,6 +277,53 @@ begin
       Service.Tracks[0].Selected := True;
       Check(Service.InferFolderArtists('', True) = 1, 'inferiu artista por consenso em todas as pastas');
       Check(Service.Tracks[0].SuggestedArtist = 'Artista Consenso', 'artista inferido corretamente');
+
+      { Echo Mini cover + real MP3 compatibility fixes }
+      RawPNG := ReadBytes(CoverPath);
+      EchoCover := NormalizeCover(RawPNG, Desc, dpSnowSkyEchoMini);
+      Check(IsBaselineJPEG(EchoCover), 'capa Echo Mini é Baseline JPEG (SOF0)');
+      Check(GetImageDimensions(EchoCover, CW, CH) and (CW = 500) and (CH = 500), 'capa Echo Mini é 500x500');
+      Check(Length(EchoCover) <= 280 * 1024, 'capa Echo Mini dentro do limite de tamanho');
+
+      { MP3 with TLEN status flag 0x40, empty WOAF (0 bytes), PRIV frame, and ID3v2.4 }
+      DirtyFrames := 'TLEN' + MakeFourSize(4, True) + #$40#$00 + #3'123' +
+                     'WOAF' + MakeFourSize(0, True) + #0#0 +
+                     'PRIV' + MakeFourSize(8, True) + #0#0 + 'WM/Test!' +
+                     'TIT2' + MakeFourSize(6, True) + #0#0 + #3'Teste';
+      DirtyMP3 := 'ID3' + #4#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'dirty.mp3', DirtyMP3);
+      EchoTrack := Default(TTrack);
+      EchoTrack.Path := Root + 'dirty.mp3';
+      EchoTrack.SuggestedTitle := 'Teste';
+      EchoTrack.SuggestedArtist := 'Artista Echo';
+      EchoTrack.ProposedCoverData := EchoCover;
+      OutMem := TMemoryStream.Create;
+      try
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle, tfArtist, tfCover], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Copy(OutMP3, 1, 4) = 'ID3'#3, 'Echo Mini converteu ID3v2.4 -> ID3v2.3');
+        Check(Pos('PRIV', OutMP3) = 0, 'Echo Mini removeu quadro PRIV');
+        Check(Pos('WOAF', OutMP3) = 0, 'Echo Mini removeu quadro vazio WOAF');
+        Check(Pos('APIC', OutMP3) > 0, 'Echo Mini gravou capa APIC');
+      finally
+        OutMem.Free;
+      end;
+
+      { MP3 with leading null padding (626 bytes) before MPEG sync }
+      WriteBytes(Root + 'nullpad.mp3', StringOfChar(#0, 626) + Audio);
+      Check(AudioStart(Root + 'nullpad.mp3') = 0, 'AudioStart aceita padding nulo antes do primeiro quadro MPEG');
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'nullpad.mp3';
+        EchoTrack.SuggestedTitle := 'Com Padding';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpSnowSkyEchoMini);
+        Check(OutMem.Size > Length(Audio) + 626, 'gravação com padding nulo preservou áudio');
+      finally
+        OutMem.Free;
+      end;
     finally
       Service.Free;
     end;

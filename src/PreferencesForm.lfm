@@ -97,17 +97,39 @@ object PreferencesForm: TPreferencesForm
         Font.Color = clGrayText
         ParentFont = False
       end
+      object lblDeviceProfile: TLabel
+        Left = 18
+        Height = 20
+        Top = 246
+        Width = 650
+        Caption = 'Perfil de compatibilidade do player:'
+      end
+      object cbDeviceProfile: TComboBox
+        Left = 18
+        Height = 30
+        Top = 268
+        Width = 360
+        ItemHeight = 0
+        ItemIndex = 0
+        Items.Strings = (
+          'Padrão (MP3/FLAC)'
+          'SnowSky Echo Mini (ID3v2.3, capa 500x500 Baseline)'
+        )
+        Style = csDropDownList
+        TabOrder = 4
+        Text = 'Padrão (MP3/FLAC)'
+      end
       object lblSessionInfo: TLabel
         Left = 18
         Height = 20
-        Top = 270
+        Top = 312
         Width = 650
         Caption = 'Arquivo local de sessão (propostas e preferências):'
       end
       object edtSessionPath: TEdit
         Left = 18
         Height = 28
-        Top = 294
+        Top = 334
         Width = 650
         Anchors = [akTop, akLeft, akRight]
         ReadOnly = True
@@ -116,11 +138,11 @@ object PreferencesForm: TPreferencesForm
       object lblPrivacy: TLabel
         Left = 18
         Height = 60
-        Top = 344
+        Top = 374
         Width = 650
         Anchors = [akTop, akLeft, akRight]
         AutoSize = False
-        Caption = 'Todas as edições ficam apenas na sessão local até você confirmar em "Revisar e aplicar". Nenhum MP3 é alterado durante a análise ou o ensaio.'
+        Caption = 'Todas as edições ficam apenas na sessão local até você confirmar em "Revisar e aplicar". Nenhum arquivo é alterado durante a análise ou o ensaio.'
         Font.Color = clGrayText
         ParentFont = False
         WordWrap = True

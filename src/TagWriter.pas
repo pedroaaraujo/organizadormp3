@@ -15,7 +15,7 @@ const
   AllTagFields: TTagFields = [tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover];
 
 procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
-  Fields: TTagFields; Stop: TStopCheck = nil);
+  Fields: TTagFields; Stop: TStopCheck = nil; DeviceProfile: TDeviceProfile = dpStandard);
 function AudioStart(const Path: string): Int64;
 function ReadFrontCover(const Path: string): RawByteString;
 
@@ -138,8 +138,23 @@ end;
 procedure RequireMPEG(Stream: TStream; Offset: Int64);
 var
   Header: RawByteString;
-  I, FrameLength: Integer;
+  B: Byte;
+  Skipped, I, FrameLength: Integer;
 begin
+  { Allow up to 4096 bytes of contiguous null padding ($00) before the first MPEG frame. }
+  Skipped := 0;
+  B := 0;
+  while (Skipped < 4096) and (Offset < Stream.Size) do
+  begin
+    Stream.Position := Offset;
+    if Stream.Read(B, 1) <> 1 then
+      Break;
+    if B <> 0 then
+      Break;
+    Inc(Offset);
+    Inc(Skipped);
+  end;
+
   Header := '';
   SetLength(Header, 4);
   for I := 1 to 2 do
@@ -282,9 +297,14 @@ begin
       if Data[P] = #0 then
         Break;
       Size := SizeValue(Data, P + 4, Version = 4);
-      if (Size = 0) or (Size > LongWord(Length(Data) - P - 9)) then
+      if Size = 0 then
+      begin
+        Inc(P, 10);
+        Continue;
+      end;
+      if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro de capa truncado.');
-      if (Copy(Data, P, 4) = 'APIC') and (Data[P + 8] = #0) and (Data[P + 9] = #0) then
+      if (Copy(Data, P, 4) = 'APIC') and (Data[P + 9] = #0) then
       begin
         Result := PictureData(Copy(Data, P + 10, Size));
         if Result <> '' then
@@ -297,17 +317,24 @@ begin
   end;
 end;
 
+function IsEchoMiniStrippedFrame(const ID: string): Boolean;
+begin
+  Result := (ID = 'PRIV') or (ID = 'GEOB') or (ID = 'COMM') or
+            (ID = 'WXXX') or (ID = 'WOAF') or (ID = 'WOAR') or
+            (ID = 'WOAS') or (ID = 'MCDI') or (ID = 'UFID');
+end;
+
 procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
-  Fields: TTagFields; Stop: TStopCheck);
+  Fields: TTagFields; Stop: TStopCheck; DeviceProfile: TDeviceProfile);
 var
   Input: TFileStream;
-  Data, Frames, FrameID, Header, Payload: RawByteString;
+  Data, Frames, FrameID, Header, Payload, FrameBody: RawByteString;
   Current: TTrack;
   Offset: Int64;
-  Version, P, J, N, DescriptionStart, Kind: Integer;
+  OrigVersion, OutVersion, P, J, N, DescriptionStart, Kind, ApicCount: Integer;
   Size: LongWord;
   Changed: TTagFields;
-  Drop: Boolean;
+  Drop, ForceSanitizeRewrite, EchoMini: Boolean;
   Buffer: array[0..65535] of Byte;
 
   function Replaced(const ID: string): Boolean;
@@ -323,7 +350,7 @@ var
   procedure AddFrame(Field: TTagField; const ID, Value: string);
   begin
     if Field in Changed then
-      Frames := Frames + TextFrame(ID, Value, Version);
+      Frames := Frames + TextFrame(ID, Value, OutVersion);
   end;
 
   procedure PromoteLegacy;
@@ -335,7 +362,7 @@ var
     procedure Preserve(Field: TTagField; const ID, Value: string);
     begin
       if not (Field in Changed) and (Value <> '') then
-        Frames := Frames + TextFrame(ID, Value, Version);
+        Frames := Frames + TextFrame(ID, Value, OutVersion);
     end;
 
   begin
@@ -345,7 +372,10 @@ var
     Preserve(tfArtist, 'TPE1', Current.Artist);
     Preserve(tfAlbum, 'TALB', Current.Album);
     Preserve(tfTrack, 'TRCK', Current.TrackNumber);
-    Preserve(tfYear, 'TDRC', Current.Year);
+    if OutVersion = 3 then
+      Preserve(tfYear, 'TYER', Current.Year)
+    else
+      Preserve(tfYear, 'TDRC', Current.Year);
     if Input.Size < 128 then
       Exit;
 
@@ -356,29 +386,34 @@ var
     if Copy(Legacy, 1, 3) <> 'TAG' then
       Exit;
 
-    CommentLength := 30;
-    if (Legacy[126] = #0) and (Legacy[127] <> #0) then
-      CommentLength := 28;
-    Comment := Copy(Legacy, 98, CommentLength);
-    K := Pos(#0, Comment);
-    if K > 0 then
-      SetLength(Comment, K - 1);
-    Comment := Trim(Comment);
-    U := '';
-    for K := 1 to Length(Comment) do
-      U := U + WideChar(Ord(Comment[K]));
-    if U <> '' then
+    if not EchoMini then
     begin
-      Content := #3 + 'eng' + #0 + UTF8Encode(U);
-      Frames := Frames + 'COMM' + EncSize(Length(Content), True) + #0#0 + Content;
+      CommentLength := 30;
+      if (Legacy[126] = #0) and (Legacy[127] <> #0) then
+        CommentLength := 28;
+      Comment := Copy(Legacy, 98, CommentLength);
+      K := Pos(#0, Comment);
+      if K > 0 then
+        SetLength(Comment, K - 1);
+      Comment := Trim(Comment);
+      U := '';
+      for K := 1 to Length(Comment) do
+        U := U + WideChar(Ord(Comment[K]));
+      if U <> '' then
+      begin
+        Content := #3 + 'eng' + #0 + UTF8Encode(U);
+        Frames := Frames + 'COMM' + EncSize(Length(Content), OutVersion = 4) + #0#0 + Content;
+      end;
     end;
+
     if Ord(Legacy[128]) <> 255 then
-      Frames := Frames + TextFrame('TCON', IntToStr(Ord(Legacy[128])), Version);
+      Frames := Frames + TextFrame('TCON', IntToStr(Ord(Legacy[128])), OutVersion);
   end;
 
 begin
   Buffer[0] := 0;
   CheckStop(Stop);
+  EchoMini := DeviceProfile = dpSnowSkyEchoMini;
   Current := Default(TTrack);
   Current.Path := Source;
   ReadTags(Current);
@@ -401,15 +436,26 @@ begin
     if (Copy(Proposal.ProposedCoverData, 1, 2) <> #$FF#$D8) or
        not ValidCoverThumbnail(Proposal.ProposedCoverData, 600) then
       raise Exception.Create('A capa proposta precisa ser um JPEG padronizado de até 600 pixels.');
+    if EchoMini and not IsBaselineJPEG(Proposal.ProposedCoverData) then
+      raise Exception.Create('SnowSky Echo Mini exige capa em JPEG Baseline (não progressivo).');
     Include(Changed, tfCover);
   end;
 
   Input := TFileStream.Create(Source, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(Input, Version, Data, Offset);
+    ReadLayout(Input, OrigVersion, Data, Offset);
     RequireMPEG(Input, Offset);
+
+    if EchoMini then
+      OutVersion := 3
+    else
+      OutVersion := OrigVersion;
+
+    ForceSanitizeRewrite := EchoMini and (Offset > 0) and (OrigVersion <> 3);
+    ApicCount := 0;
     P := 1;
     Frames := '';
+
     while P <= Length(Data) do
     begin
       CheckStop(Stop);
@@ -428,30 +474,89 @@ begin
         if not (FrameID[J] in ['A'..'Z', '0'..'9']) then
           raise Exception.Create('Identificador de quadro inválido.');
 
-      Size := SizeValue(Data, P + 4, Version = 4);
-      if (Size = 0) or (Size > LongWord(Length(Data) - P - 9)) then
+      Size := SizeValue(Data, P + 4, OrigVersion = 4);
+      if Size = 0 then
+      begin
+        if EchoMini then
+          ForceSanitizeRewrite := True;
+        Inc(P, 10);
+        Continue;
+      end;
+
+      if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro ID3 truncado.');
-      if (Data[P + 8] <> #0) or (Data[P + 9] <> #0) then
+
+      { Allow benign status flags in byte 1 (Data[P+8], e.g. TLEN 0x40), block format flags in byte 2. }
+      if Data[P + 9] <> #0 then
         raise Exception.Create('Quadro ID3 com flags especiais: gravação bloqueada.');
+
       if (FrameID = 'SEEK') or (FrameID = 'ASPI') or (FrameID = 'MLLT') or
          (FrameID = 'RBUF') or (FrameID = 'SIGN') or (FrameID = 'ENCR') or
          (FrameID = 'AENC') or (FrameID = 'GRID') then
         raise Exception.Create('Quadro ID3 dependente de estrutura: ' + FrameID);
 
       Drop := Replaced(FrameID);
-      if (FrameID = 'APIC') and (tfCover in Changed) then
+      if EchoMini and IsEchoMiniStrippedFrame(FrameID) then
       begin
-        Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
-        if Kind < 0 then
-          raise Exception.Create('Quadro de capa existente inválido; substituição bloqueada.');
-        Drop := Kind = 3;
+        Drop := True;
+        ForceSanitizeRewrite := True;
       end;
+
+      if EchoMini and (OrigVersion = 4) and (FrameID = 'TDRC') and not (tfYear in Changed) then
+      begin
+        { Convert TDRC -> TYER if possible when downgrading v2.4 -> v2.3 }
+        Drop := True;
+        if Length(Current.Year) = 4 then
+          Frames := Frames + TextFrame('TYER', Current.Year, 3);
+      end;
+
+      if FrameID = 'APIC' then
+      begin
+        if EchoMini then
+        begin
+          if tfCover in Changed then
+          begin
+            Drop := True;
+            ForceSanitizeRewrite := True;
+          end
+          else
+          begin
+            Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
+            Inc(ApicCount);
+            if (ApicCount > 1) or (Kind <> 3) then
+            begin
+              Drop := True;
+              ForceSanitizeRewrite := True;
+            end;
+          end;
+        end
+        else if tfCover in Changed then
+        begin
+          Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
+          if Kind < 0 then
+            raise Exception.Create('Quadro de capa existente inválido; substituição bloqueada.');
+          Drop := Kind = 3;
+        end;
+      end;
+
       if not Drop then
-        Frames := Frames + Copy(Data, P, 10 + Size);
+      begin
+        FrameBody := Copy(Data, P + 10, Size);
+        if (OrigVersion <> OutVersion) or (Data[P + 8] <> #0) then
+        begin
+          if (OrigVersion = 4) and (OutVersion = 3) and (FrameID[1] = 'T') and
+             (Length(FrameBody) >= 1) and (FrameBody[1] = #3) then
+            Frames := Frames + TextFrame(FrameID, Copy(FrameBody, 2, MaxInt), 3)
+          else
+            Frames := Frames + FrameID + EncSize(Size, OutVersion = 4) + #0#0 + FrameBody;
+        end
+        else
+          Frames := Frames + Copy(Data, P, 10 + Size);
+      end;
       Inc(P, 10 + Size);
     end;
 
-    if Changed = [] then
+    if (Changed = []) and not ForceSanitizeRewrite then
       Input.Position := 0
     else
     begin
@@ -460,7 +565,7 @@ begin
       AddFrame(tfAlbum, 'TALB', Proposal.SuggestedAlbum);
       AddFrame(tfTrack, 'TRCK', Proposal.SuggestedTrack);
       AddFrame(tfDisc, 'TPOS', Proposal.SuggestedDisc);
-      if Version = 3 then
+      if OutVersion = 3 then
         AddFrame(tfYear, 'TYER', Proposal.SuggestedYear)
       else
         AddFrame(tfYear, 'TDRC', Proposal.SuggestedYear);
@@ -470,14 +575,14 @@ begin
       if tfCover in Changed then
       begin
         Payload := #0 + 'image/jpeg' + #0#3 + 'Front cover' + #0 + Proposal.ProposedCoverData;
-        Frames := 'APIC' + EncSize(Length(Payload), Version = 4) + #0#0 + Payload + Frames;
+        Frames := 'APIC' + EncSize(Length(Payload), OutVersion = 4) + #0#0 + Payload + Frames;
       end;
 
       Frames := Frames + StringOfChar(#0, 1024);
       if Length(Frames) > 32 * 1024 * 1024 then
         raise Exception.Create('Tag resultante muito grande.');
 
-      Header := 'ID3' + Chr(Version) + #0#0 + EncSize(Length(Frames), True);
+      Header := 'ID3' + Chr(OutVersion) + #0#0 + EncSize(Length(Frames), True);
       Output.WriteBuffer(Header[1], Length(Header));
       Output.WriteBuffer(Frames[1], Length(Frames));
       Input.Position := Offset;

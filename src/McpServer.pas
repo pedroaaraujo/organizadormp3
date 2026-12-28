@@ -154,8 +154,9 @@ begin
   P.Add('name_template', PropString('Modelo de nome de arquivo. Tokens: {artista}, {titulo}, {album}, {faixa}, {faixa:02}. Ex.: {faixa:02} - {titulo}.'));
   P.Add('folder_template', PropString('Modelo de subpasta dentro da raiz. Tokens: {artista}, {album}, {ano}, {disco}. Ex.: {artista}/{album}.'));
   P.Add('organize_folders', PropBoolean('Habilita organização em subpastas conforme folder_template.', False));
+  P.Add('device_profile', PropString('Perfil do player: standard ou snowsky_echo_mini (ID3v2.3 sanitizado, capa Baseline JPEG 500x500).'));
   Tools.Add(BuildToolDef('configure_organization',
-    'Configura e valida os modelos de nome e pasta, recalculando destinos propostos e conflitos em toda a biblioteca.',
+    'Configura e valida os modelos de nome, pasta e perfil de dispositivo, recalculando destinos e conflitos.',
     P, []));
 
   { 8. search_metadata }
@@ -192,8 +193,9 @@ begin
   P.Add('index', PropInteger('Índice opcional da faixa para anexar a capa padronizada à proposta.', -1));
   P.Add('path', PropString('Caminho opcional da faixa para anexar a capa padronizada à proposta.'));
   P.Add('attach', PropBoolean('Se true e houver faixa indicada, anexa a capa à proposta na sessão.', True));
+  P.Add('device_profile', PropString('Perfil opcional: standard ou snowsky_echo_mini (500x500 Baseline JPEG).'));
   Tools.Add(BuildToolDef('fetch_cover',
-    'Localiza/baixa uma capa no Cover Art Archive ou carrega imagem local, padroniza para JPEG 90% (máx. 600px) e opcionalmente anexa à faixa.',
+    'Localiza/baixa uma capa no Cover Art Archive ou carrega imagem local, padroniza e opcionalmente anexa à faixa.',
     P, []));
 
   { 12. apply_catalog_match }
@@ -227,6 +229,7 @@ begin
   P.Add('organize_folders', PropBoolean('Incluir movimentação para subpastas conforme folder_template.', False));
   P.Add('name_template', PropString('Sobrescreve temporariamente o modelo de nome apenas neste ensaio.'));
   P.Add('folder_template', PropString('Sobrescreve temporariamente o modelo de pasta apenas neste ensaio.'));
+  P.Add('device_profile', PropString('Perfil opcional: standard ou snowsky_echo_mini.'));
   P.Add('verify_id3', PropBoolean('Valida a gravação ID3/MPEG em memória sem tocar no disco.', True));
   Tools.Add(BuildToolDef('rehearse_apply',
     'ENSAIO (DRY-RUN) completo sem modificar nenhum arquivo. Valida hashes, permissões, colisões, pastas a criar, gravação ID3 em memória e retorna diffs detalhados e rehearsal_id.',
@@ -240,6 +243,7 @@ begin
   P.Add('organize_folders', PropBoolean('Organizar arquivos em subpastas conforme folder_template.', False));
   P.Add('name_template', PropString('Modelo de nome opcional (usa o da sessão se omitido).'));
   P.Add('folder_template', PropString('Modelo de pasta opcional (usa o da sessão se omitido).'));
+  P.Add('device_profile', PropString('Perfil opcional: standard ou snowsky_echo_mini.'));
   Tools.Add(BuildToolDef('apply_changes',
     'Aplica as alterações planejadas nos MP3 com backup integral, staging atômico, verificação pós-escrita e histórico reversível. Exige confirm=true.',
     P, ['confirm']));
@@ -509,6 +513,8 @@ begin
 
           NameTpl := Args.Get('name_template', FService.Preferences.NameTemplate);
           FolderTpl := Args.Get('folder_template', FService.Preferences.FolderTemplate);
+          if Args.Find('device_profile') <> nil then
+            FService.Preferences.DeviceProfile := StrToDeviceProfile(Args.Get('device_profile', 'standard'));
           FService.ConfigureOrganization(NameTpl, FolderTpl, OrgFolders);
 
           Count := 0;
@@ -519,6 +525,7 @@ begin
           Payload.Add('name_template', FService.Preferences.NameTemplate);
           Payload.Add('folder_template', FService.Preferences.FolderTemplate);
           Payload.Add('organize_folders', FService.Preferences.OrganizeFolders);
+          Payload.Add('device_profile', DeviceProfileToStr(FService.Preferences.DeviceProfile));
           Payload.Add('conflict_count', Count);
           Result := BuildToolSuccess(ID, Payload);
           Payload := nil;
@@ -567,6 +574,8 @@ begin
           if (ReleaseID = '') and (LocalImg = '') then
             raise Exception.Create('Informe release_id ou local_image_path.');
 
+          if Args.Find('device_profile') <> nil then
+            FService.Preferences.DeviceProfile := StrToDeviceProfile(Args.Get('device_profile', 'standard'));
           if Args.Get('attach', True) and ((Args.Get('index', -1) >= 0) or (Args.Get('path', '') <> '')) then
           begin
             Idx := ResolveTrack(Args);
@@ -586,7 +595,7 @@ begin
             begin
               if not FileExists(LocalImg) then
                 raise Exception.Create('Arquivo de imagem não encontrado: ' + LocalImg);
-              RawCover := LoadCoverFile(LocalImg, Desc);
+              RawCover := LoadCoverFile(LocalImg, Desc, FService.Preferences.DeviceProfile);
             end
             else
               FService.FetchOnlineCover(ReleaseID, Contact, RawCover, Desc);
@@ -643,7 +652,8 @@ begin
           FolderTpl := Args.Get('folder_template', '');
 
           Report := FService.RehearseApply(
-            ParseTagFields(Args), RenameFiles, OrgFolders, VerifyID3, NameTpl, FolderTpl
+            ParseTagFields(Args), RenameFiles, OrgFolders, VerifyID3,
+            NameTpl, FolderTpl, Args.Get('device_profile', '')
           );
           Payload := RehearsalReportToJSON(Report);
           Result := BuildToolSuccess(ID, Payload);
@@ -664,7 +674,8 @@ begin
           FolderTpl := Args.Get('folder_template', '');
 
           Op := FService.ApplyChanges(
-            ParseTagFields(Args), RenameFiles, OrgFolders, NameTpl, FolderTpl
+            ParseTagFields(Args), RenameFiles, OrgFolders,
+            NameTpl, FolderTpl, Args.Get('device_profile', '')
           );
           try
             Payload := OperationToJSON(Op);
