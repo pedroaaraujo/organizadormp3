@@ -285,6 +285,14 @@ begin
     'Detecta automaticamente capas frontais (.jpg/.jpeg/.png) em cada pasta (ignorando verso/back), padroniza e anexa às faixas selecionadas.',
     P, []));
 
+  { 21. normalize_embedded_covers }
+  P := TJSONObject.Create;
+  P.Add('only_non_compliant', PropBoolean('Se true, normaliza apenas capas incorporadas fora do padrão do perfil (ex.: PNG, >500px, progressivo ou >280 KiB).', True));
+  P.Add('device_profile', PropString('Perfil opcional: standard ou snowsky_echo_mini (500x500 Baseline JPEG <= 280 KiB).'));
+  Tools.Add(BuildToolDef('normalize_embedded_covers',
+    'Reencoda capas frontais já incorporadas fora do padrão do perfil ativo (com cache SHA-1 por imagem) e anexa como proposta.',
+    P, []));
+
   Res := TJSONObject.Create;
   Res.Add('tools', Tools);
   Result := BuildResult(ID, Res);
@@ -737,6 +745,16 @@ begin
             FService.Preferences.DeviceProfile := StrToDeviceProfile(Args.Get('device_profile', 'standard'));
           Count := FService.AttachFolderCovers(Args.Get('only_missing', True));
           Payload.Add('attached_count', Count);
+          Payload.Add('device_profile', DeviceProfileToStr(FService.Preferences.DeviceProfile));
+          Result := BuildToolSuccess(ID, Payload);
+          Payload := nil;
+        end
+        else if ToolName = 'normalize_embedded_covers' then
+        begin
+          if Args.Find('device_profile') <> nil then
+            FService.Preferences.DeviceProfile := StrToDeviceProfile(Args.Get('device_profile', 'standard'));
+          Count := FService.NormalizeEmbeddedCovers(Args.Get('only_non_compliant', True));
+          Payload.Add('normalized_count', Count);
           Payload.Add('device_profile', DeviceProfileToStr(FService.Preferences.DeviceProfile));
           Result := BuildToolSuccess(ID, Payload);
           Payload := nil;

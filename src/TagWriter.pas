@@ -66,36 +66,77 @@ begin
   end;
 end;
 
-procedure ReadLayout(Stream: TStream; out Version: Integer; out Data: RawByteString; out Offset: Int64);
+procedure ReadLayout(Stream: TStream; out Version: Integer; out Data: RawByteString;
+  out Offset: Int64; out TagUnsync, HadStacked: Boolean);
 var
   Header: RawByteString;
   Size: LongWord;
+  TagCount, V: Integer;
+  OkSync: Boolean;
 begin
   Version := 4;
   Data := '';
   Header := '';
   Offset := 0;
+  TagUnsync := False;
+  HadStacked := False;
+  TagCount := 0;
   Stream.Position := 0;
   if Stream.Size < 10 then
     raise Exception.Create('Arquivo curto demais para MP3.');
 
   SetLength(Header, 10);
-  Stream.ReadBuffer(Header[1], 10);
-  if Copy(Header, 1, 3) <> 'ID3' then
-    Exit;
+  while Offset + 10 <= Stream.Size do
+  begin
+    Stream.Position := Offset;
+    Stream.ReadBuffer(Header[1], 10);
+    if Copy(Header, 1, 3) <> 'ID3' then
+      Break;
 
-  Version := Ord(Header[4]);
-  if not (Version in [3, 4]) or (Header[5] <> #0) or (Header[6] <> #0) then
-    raise Exception.Create('Gravação aceita apenas ID3v2.3/2.4 sem extensões, rodapé ou dessincronização.');
+    if TagCount = 0 then
+    begin
+      Version := Ord(Header[4]);
+      if Version = 4 then
+      begin
+        if (Header[5] <> #0) or not (Header[6] in [#0, #$80]) then
+          raise Exception.Create('Gravação aceita apenas ID3v2.3/2.4 sem extensões, rodapé ou dessincronização.');
+        TagUnsync := Header[6] = #$80;
+      end
+      else if Version in [2, 3] then
+      begin
+        if (Header[5] <> #0) or (Header[6] <> #0) then
+          raise Exception.Create('Gravação aceita apenas ID3v2.3/2.4 sem extensões, rodapé ou dessincronização.');
+      end
+      else
+        raise Exception.Create('Gravação aceita apenas ID3v2.3/2.4 sem extensões, rodapé ou dessincronização.');
 
-  Size := SizeValue(Header, 7, True);
-  if (Size > 32 * 1024 * 1024) or (Int64(Size) > Stream.Size - 10) then
-    raise Exception.Create('Tag ID3 truncada ou muito grande.');
+      Size := SizeValue(Header, 7, True);
+      if (Size > 32 * 1024 * 1024) or (Int64(Size) > Stream.Size - Offset - 10) then
+        raise Exception.Create('Tag ID3 truncada ou muito grande.');
 
-  SetLength(Data, Size);
-  if Size > 0 then
-    Stream.ReadBuffer(Data[1], Size);
-  Offset := 10 + Int64(Size);
+      SetLength(Data, Size);
+      if Size > 0 then
+        Stream.ReadBuffer(Data[1], Size);
+      Offset := Offset + 10 + Int64(Size);
+      Inc(TagCount);
+    end
+    else
+    begin
+      { Skip stacked/duplicate ID3v2 headers immediately following the first tag. }
+      V := Ord(Header[4]);
+      OkSync := (V in [2, 3, 4]) and (Header[5] = #0) and
+                (Ord(Header[7]) <= 127) and (Ord(Header[8]) <= 127) and
+                (Ord(Header[9]) <= 127) and (Ord(Header[10]) <= 127);
+      if not OkSync then
+        Break;
+      Size := SizeValue(Header, 7, True);
+      if (Size > 32 * 1024 * 1024) or (Int64(Size) > Stream.Size - Offset - 10) then
+        Break;
+      HadStacked := True;
+      Offset := Offset + 10 + Int64(Size);
+      Inc(TagCount);
+    end;
+  end;
 end;
 
 function MPEGFrameLength(const Header: RawByteString): Integer;
@@ -135,16 +176,41 @@ begin
   end;
 end;
 
-procedure RequireMPEG(Stream: TStream; Offset: Int64);
+function HasTwoMPEGFrames(Stream: TStream; StartOff: Int64): Boolean;
 var
   Header: RawByteString;
-  B: Byte;
-  Skipped, I, FrameLength: Integer;
+  I, FrameLength: Integer;
+  PosOff: Int64;
 begin
-  { Allow up to 4096 bytes of contiguous null padding ($00) before the first MPEG frame. }
+  Result := False;
+  PosOff := StartOff;
+  Header := '';
+  SetLength(Header, 4);
+  for I := 1 to 2 do
+  begin
+    if PosOff + 4 > Stream.Size then
+      Exit;
+    Stream.Position := PosOff;
+    Stream.ReadBuffer(Header[1], 4);
+    FrameLength := MPEGFrameLength(Header);
+    if (FrameLength = 0) or (PosOff + FrameLength > Stream.Size) then
+      Exit;
+    Inc(PosOff, FrameLength);
+  end;
+  Result := True;
+end;
+
+procedure RequireMPEG(Stream: TStream; Offset: Int64);
+var
+  Marker: RawByteString;
+  B: Byte;
+  Skipped: Integer;
+  Scan, Limit: Int64;
+begin
+  { Allow up to 65536 bytes of contiguous null padding ($00) before the first MPEG frame. }
   Skipped := 0;
   B := 0;
-  while (Skipped < 4096) and (Offset < Stream.Size) do
+  while (Skipped < 65536) and (Offset < Stream.Size) do
   begin
     Stream.Position := Offset;
     if Stream.Read(B, 1) <> 1 then
@@ -155,19 +221,32 @@ begin
     Inc(Skipped);
   end;
 
-  Header := '';
-  SetLength(Header, 4);
-  for I := 1 to 2 do
+  if Offset + 4 > Stream.Size then
+    raise Exception.Create('Não foram encontrados quadros MP3 completos.');
+
+  if HasTwoMPEGFrames(Stream, Offset) then
+    Exit;
+
+  { Allow orphan Xing/Info VBR header missing its leading 4-byte MPEG frame header. }
+  Marker := '';
+  SetLength(Marker, 4);
+  Stream.Position := Offset;
+  Stream.ReadBuffer(Marker[1], 4);
+  if (Marker = 'Info') or (Marker = 'Xing') then
   begin
-    if Offset + 4 > Stream.Size then
-      raise Exception.Create('Não foram encontrados quadros MP3 completos.');
-    Stream.Position := Offset;
-    Stream.ReadBuffer(Header[1], 4);
-    FrameLength := MPEGFrameLength(Header);
-    if (FrameLength = 0) or (Offset + FrameLength > Stream.Size) then
-      raise Exception.Create('Áudio MP3 não reconhecido; arquivo preservado.');
-    Inc(Offset, FrameLength);
+    Limit := Offset + 4096;
+    if Limit > Stream.Size - 4 then
+      Limit := Stream.Size - 4;
+    Scan := Offset + 4;
+    while Scan <= Limit do
+    begin
+      if HasTwoMPEGFrames(Stream, Scan) then
+        Exit;
+      Inc(Scan);
+    end;
   end;
+
+  raise Exception.Create('Áudio MP3 não reconhecido; arquivo preservado.');
 end;
 
 function AudioStart(const Path: string): Int64;
@@ -175,12 +254,13 @@ var
   Stream: TFileStream;
   Version: Integer;
   Data: RawByteString;
+  TagUnsync, HadStacked: Boolean;
 begin
   if IsFlacPathOrContent(Path) then
     Exit(FlacAudioStart(Path));
   Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(Stream, Version, Data, Result);
+    ReadLayout(Stream, Version, Data, Result, TagUnsync, HadStacked);
     RequireMPEG(Stream, Result);
   finally
     Stream.Free;
@@ -285,16 +365,19 @@ function ReadFrontCover(const Path: string): RawByteString;
 var
   Stream: TFileStream;
   Version, P: Integer;
-  Data: RawByteString;
+  Data, Body, DeU: RawByteString;
   Offset: Int64;
   Size: LongWord;
+  TagUnsync, HadStacked, FrameUnsync: Boolean;
 begin
   if IsFlacPathOrContent(Path) then
     Exit(ReadFlacFrontCover(Path));
   Result := '';
   Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(Stream, Version, Data, Offset);
+    ReadLayout(Stream, Version, Data, Offset, TagUnsync, HadStacked);
+    if Version = 2 then
+      Exit;
     P := 1;
     while P + 9 <= Length(Data) do
     begin
@@ -308,9 +391,24 @@ begin
       end;
       if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro de capa truncado.');
-      if (Copy(Data, P, 4) = 'APIC') and (Data[P + 9] = #0) then
+      FrameUnsync := (Version = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
+      if (Copy(Data, P, 4) = 'APIC') and
+         (((Version = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+          ((Version = 3) and (Data[P + 9] = #0))) then
       begin
-        Result := PictureData(Copy(Data, P + 10, Size));
+        Body := Copy(Data, P + 10, Size);
+        if FrameUnsync then
+          Result := PictureData(DeUnsyncID3(Body))
+        else
+        begin
+          Result := PictureData(Body);
+          if TagUnsync and not ValidCoverThumbnail(Result, 4096) then
+          begin
+            DeU := PictureData(DeUnsyncID3(Body));
+            if ValidCoverThumbnail(DeU, 4096) then
+              Result := DeU;
+          end;
+        end;
         if Result <> '' then
           Exit;
       end;
@@ -324,21 +422,22 @@ end;
 function IsEchoMiniStrippedFrame(const ID: string): Boolean;
 begin
   Result := (ID = 'PRIV') or (ID = 'GEOB') or (ID = 'COMM') or
-            (ID = 'WXXX') or (ID = 'WOAF') or (ID = 'WOAR') or
-            (ID = 'WOAS') or (ID = 'MCDI') or (ID = 'UFID');
+            (ID = 'WXXX') or (ID = 'TXXX') or (ID = 'WOAF') or
+            (ID = 'WOAR') or (ID = 'WOAS') or (ID = 'MCDI') or
+            (ID = 'UFID');
 end;
 
 procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
   Fields: TTagFields; Stop: TStopCheck; DeviceProfile: TDeviceProfile);
 var
   Input: TFileStream;
-  Data, Frames, FrameID, Header, Payload, FrameBody: RawByteString;
+  Data, Frames, FrameID, Header, Payload, FrameBody, DeU: RawByteString;
   Current: TTrack;
   Offset: Int64;
   OrigVersion, OutVersion, P, J, N, DescriptionStart, Kind, ApicCount: Integer;
   Size: LongWord;
   Changed: TTagFields;
-  Drop, ForceSanitizeRewrite, EchoMini: Boolean;
+  Drop, ForceSanitizeRewrite, EchoMini, TagUnsync, HadStacked, FrameUnsync: Boolean;
   Buffer: array[0..65535] of Byte;
 
   function Replaced(const ID: string): Boolean;
@@ -355,6 +454,24 @@ var
   begin
     if Field in Changed then
       Frames := Frames + TextFrame(ID, Value, OutVersion);
+  end;
+
+  procedure PromoteFromCurrent;
+    procedure Preserve(Field: TTagField; const ID, Value: string);
+    begin
+      if not (Field in Changed) and (Value <> '') then
+        Frames := Frames + TextFrame(ID, Value, OutVersion);
+    end;
+  begin
+    Preserve(tfTitle, 'TIT2', Current.Title);
+    Preserve(tfArtist, 'TPE1', Current.Artist);
+    Preserve(tfAlbum, 'TALB', Current.Album);
+    Preserve(tfTrack, 'TRCK', Current.TrackNumber);
+    Preserve(tfDisc, 'TPOS', Current.DiscNumber);
+    if OutVersion = 3 then
+      Preserve(tfYear, 'TYER', Current.Year)
+    else
+      Preserve(tfYear, 'TDRC', Current.Year);
   end;
 
   procedure PromoteLegacy;
@@ -452,19 +569,23 @@ begin
 
   Input := TFileStream.Create(Source, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(Input, OrigVersion, Data, Offset);
+    ReadLayout(Input, OrigVersion, Data, Offset, TagUnsync, HadStacked);
     RequireMPEG(Input, Offset);
 
-    if EchoMini then
+    if EchoMini or (OrigVersion = 2) then
       OutVersion := 3
     else
       OutVersion := OrigVersion;
 
-    ForceSanitizeRewrite := EchoMini and (Offset > 0) and (OrigVersion <> 3);
+    ForceSanitizeRewrite := (EchoMini and (Offset > 0) and (OrigVersion <> 3)) or
+                            (EchoMini and (HadStacked or TagUnsync));
     ApicCount := 0;
     P := 1;
     Frames := '';
 
+    if OrigVersion = 2 then
+      PromoteFromCurrent
+    else
     while P <= Length(Data) do
     begin
       CheckStop(Stop);
@@ -495,14 +616,34 @@ begin
       if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro ID3 truncado.');
 
-      { Allow benign status flags in byte 1 (Data[P+8], e.g. TLEN 0x40), block format flags in byte 2. }
-      if Data[P + 9] <> #0 then
+      { Allow benign status flags in byte 1 (Data[P+8], e.g. TLEN 0x40), and unsync flag ($02) on v2.4. }
+      FrameUnsync := (OrigVersion = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
+      if not (((OrigVersion = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+              ((OrigVersion = 3) and (Data[P + 9] = #0))) then
         raise Exception.Create('Quadro ID3 com flags especiais: gravação bloqueada.');
 
       if (FrameID = 'SEEK') or (FrameID = 'ASPI') or (FrameID = 'MLLT') or
          (FrameID = 'RBUF') or (FrameID = 'SIGN') or (FrameID = 'ENCR') or
          (FrameID = 'AENC') or (FrameID = 'GRID') then
         raise Exception.Create('Quadro ID3 dependente de estrutura: ' + FrameID);
+
+      FrameBody := Copy(Data, P + 10, Size);
+      if FrameUnsync then
+        FrameBody := DeUnsyncID3(FrameBody)
+      else if TagUnsync then
+      begin
+        if FrameID = 'APIC' then
+        begin
+          if not ValidCoverThumbnail(PictureData(FrameBody), 4096) then
+          begin
+            DeU := DeUnsyncID3(FrameBody);
+            if ValidCoverThumbnail(PictureData(DeU), 4096) then
+              FrameBody := DeU;
+          end;
+        end
+        else
+          FrameBody := DeUnsyncID3(FrameBody);
+      end;
 
       Drop := Replaced(FrameID);
       if EchoMini and IsEchoMiniStrippedFrame(FrameID) then
@@ -530,7 +671,7 @@ begin
           end
           else
           begin
-            Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
+            Kind := PictureType(FrameBody, DescriptionStart);
             Inc(ApicCount);
             if (ApicCount > 1) or (Kind <> 3) then
             begin
@@ -541,7 +682,7 @@ begin
         end
         else if tfCover in Changed then
         begin
-          Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
+          Kind := PictureType(FrameBody, DescriptionStart);
           if Kind < 0 then
             raise Exception.Create('Quadro de capa existente inválido; substituição bloqueada.');
           Drop := Kind = 3;
@@ -550,14 +691,13 @@ begin
 
       if not Drop then
       begin
-        FrameBody := Copy(Data, P + 10, Size);
-        if (OrigVersion <> OutVersion) or (Data[P + 8] <> #0) then
+        if (OrigVersion <> OutVersion) or (Data[P + 8] <> #0) or TagUnsync or FrameUnsync then
         begin
-          if (OrigVersion = 4) and (OutVersion = 3) and (FrameID[1] = 'T') and
-             (Length(FrameBody) >= 1) and (FrameBody[1] = #3) then
+          if (FrameID <> 'TXXX') and (OrigVersion = 4) and (OutVersion = 3) and
+             (FrameID[1] = 'T') and (Length(FrameBody) >= 1) and (FrameBody[1] = #3) then
             Frames := Frames + TextFrame(FrameID, Copy(FrameBody, 2, MaxInt), 3)
           else
-            Frames := Frames + FrameID + EncSize(Size, OutVersion = 4) + #0#0 + FrameBody;
+            Frames := Frames + FrameID + EncSize(Length(FrameBody), OutVersion = 4) + #0#0 + FrameBody;
         end
         else
           Frames := Frames + Copy(Data, P, 10 + Size);

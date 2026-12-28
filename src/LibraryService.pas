@@ -127,6 +127,7 @@ type
       OnlyEmpty, WholeFolder: Boolean): Integer;
     function InferFolderArtists(const Folder: string; AllFolders: Boolean): Integer;
     function AttachFolderCovers(OnlyMissing: Boolean): Integer;
+    function NormalizeEmbeddedCovers(OnlyNonCompliant: Boolean): Integer;
 
     function SearchCatalog(const Artist, Title, Contact: string): TRecordings;
     function GetRecordingReleases(const RecordingID, Contact: string; out Total: Integer): TReleases;
@@ -287,6 +288,86 @@ begin
     end;
   finally
     Folders.Free;
+  end;
+
+  SaveSessionFile;
+end;
+
+function TLibraryService.NormalizeEmbeddedCovers(OnlyNonCompliant: Boolean): Integer;
+var
+  I: Integer;
+  RawCover, NormCover: RawByteString;
+  Desc, Key: string;
+  W, H: LongWord;
+  Compliant: Boolean;
+  Cache: TStringList;
+  CacheData: array of RawByteString;
+  CacheDesc: array of string;
+  CacheIdx, N: Integer;
+begin
+  Result := 0;
+  Cache := TStringList.Create;
+  CacheData := nil;
+  CacheDesc := nil;
+  try
+    for I := 0 to High(Tracks) do
+    begin
+      if not Tracks[I].Selected or not Tracks[I].HasCover or (Tracks[I].ProposedCoverData <> '') then
+        Continue;
+      try
+        RawCover := ReadFrontCover(Tracks[I].Path);
+      except
+        Continue;
+      end;
+      if RawCover = '' then
+        Continue;
+
+      if OnlyNonCompliant then
+      begin
+        Compliant := False;
+        if GetImageDimensions(RawCover, W, H) then
+        begin
+          if Preferences.DeviceProfile = dpSnowSkyEchoMini then
+            Compliant := IsBaselineJPEG(RawCover) and (W = 500) and (H = 500) and
+                         (Length(RawCover) <= 280 * 1024)
+          else
+            Compliant := (Copy(RawCover, 1, 2) = #$FF#$D8) and ValidCoverThumbnail(RawCover, 600);
+        end;
+        if Compliant then
+          Continue;
+      end;
+
+      Key := SHA1Print(SHA1Buffer(RawCover[1], Length(RawCover)));
+      CacheIdx := Cache.IndexOf(Key);
+      if CacheIdx >= 0 then
+      begin
+        NormCover := CacheData[PtrInt(Cache.Objects[CacheIdx])];
+        Desc := CacheDesc[PtrInt(Cache.Objects[CacheIdx])];
+      end
+      else
+      begin
+        try
+          NormCover := NormalizeCover(RawCover, Desc, Preferences.DeviceProfile);
+        except
+          Continue;
+        end;
+        N := Length(CacheData);
+        SetLength(CacheData, N + 1);
+        SetLength(CacheDesc, N + 1);
+        CacheData[N] := NormCover;
+        CacheDesc[N] := Desc;
+        Cache.AddObject(Key, TObject(PtrInt(N)));
+      end;
+
+      Tracks[I].ProposedCoverData := NormCover;
+      Tracks[I].CoverDescription := Desc;
+      Tracks[I].CoverSource := 'embedded:' + Tracks[I].Path;
+      Tracks[I].SuggestedCoverURL := '';
+      Tracks[I].Origins[6] := 'Capa incorporada normalizada';
+      Inc(Result);
+    end;
+  finally
+    Cache.Free;
   end;
 
   SaveSessionFile;

@@ -19,10 +19,11 @@ var
   T: TTrack;
   Checks, Updated, Idx1: Integer;
   Desc: string;
-  RawPNG, EchoCover, DirtyFrames, DirtyMP3, OutMP3: RawByteString;
+  RawPNG, EchoCover, DirtyFrames, DirtyMP3, OutMP3, V22Frames, TxxxBody, StackedMP3: RawByteString;
   CW, CH: LongWord;
   OutMem: TMemoryStream;
   EchoTrack: TTrack;
+  ReadBack: TTrack;
 
 procedure Check(OK: Boolean; const Msg: string);
 begin
@@ -360,6 +361,139 @@ begin
       Service.Preferences.DeviceProfile := dpSnowSkyEchoMini;
       Check(Service.AttachFolderCovers(True) >= 1, 'AttachFolderCovers anexou capa local');
       Check(IsBaselineJPEG(Service.Tracks[0].ProposedCoverData), 'AttachFolderCovers gerou Baseline JPEG Echo Mini');
+
+      { 1) ID3v2.4 with TXXX containing NUL + CRLF JSON }
+      TxxxBody := #3 + 'TIDAL_DATA' + #0 + '{"id":1}' + #13#10 + 'ok';
+      DirtyFrames := 'TIT2' + MakeFourSize(6, True) + #0#0 + #3 + 'Tidal' +
+                     'TXXX' + MakeFourSize(Length(TxxxBody), True) + #0#0 + TxxxBody;
+      DirtyMP3 := 'ID3' + #4#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'txxx.mp3', DirtyMP3);
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'txxx.mp3';
+        EchoTrack.SuggestedTitle := 'Tidal Novo';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpStandard);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Pos('TXXX', OutMP3) > 0, 'modo standard preserva TXXX sem falhar em controle/NUL');
+      finally
+        OutMem.Free;
+      end;
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'txxx.mp3';
+        EchoTrack.SuggestedTitle := 'Tidal Echo';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Pos('TXXX', OutMP3) = 0, 'modo Echo Mini remove TXXX');
+      finally
+        OutMem.Free;
+      end;
+
+      { 2) ID3v2.4 with tag-level unsync flag ($80) }
+      DirtyFrames := 'TIT2' + MakeFourSize(7, True) + #0#0 + #3 + 'Unsync';
+      DirtyMP3 := 'ID3' + #4#0#$80 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'v24_unsync.mp3', DirtyMP3);
+      ReadBack := Default(TTrack);
+      ReadBack.Path := Root + 'v24_unsync.mp3';
+      ReadTags(ReadBack);
+      Check(ReadBack.Title = 'Unsync', 'ReadTags leu ID3v2.4 com flags=$80');
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'v24_unsync.mp3';
+        EchoTrack.SuggestedArtist := 'Artista Unsync';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfArtist], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check((Copy(OutMP3, 1, 5) = 'ID3'#3#0) and (OutMP3[6] = #0), 'v2.4 unsync gravado como ID3v2.3 limpo');
+      finally
+        OutMem.Free;
+      end;
+
+      { 3) ID3v2.2 read & upgrade to ID3v2.3 }
+      V22Frames := 'TT2' + #0#0#7 + #0 + 'Antiga' +
+                   'TP1' + #0#0#6 + #0 + 'Banda' +
+                   'TYE' + #0#0#5 + #0 + '1999';
+      DirtyMP3 := 'ID3' + #2#0#0 + MakeFourSize(Length(V22Frames), True) + V22Frames + Audio;
+      WriteBytes(Root + 'v22.mp3', DirtyMP3);
+      ReadBack := Default(TTrack);
+      ReadBack.Path := Root + 'v22.mp3';
+      ReadTags(ReadBack);
+      Check((ReadBack.Title = 'Antiga') and (ReadBack.Artist = 'Banda') and (ReadBack.Year = '1999'),
+            'ReadTags leu ID3v2.2 corretamente');
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'v22.mp3';
+        EchoTrack.SuggestedAlbum := 'Disco 22';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfAlbum], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Copy(OutMP3, 1, 5) = 'ID3'#3#0, 'ID3v2.2 promovido para ID3v2.3');
+        WriteBytes(Root + 'v22_out.mp3', OutMP3);
+        ReadBack := Default(TTrack);
+        ReadBack.Path := Root + 'v22_out.mp3';
+        ReadTags(ReadBack);
+        Check((ReadBack.Title = 'Antiga') and (ReadBack.Album = 'Disco 22') and (ReadBack.Year = '1999'),
+              'ID3v2.2 preservou campos após upgrade para v2.3');
+      finally
+        OutMem.Free;
+      end;
+
+      { 4) Stacked/duplicate ID3v2 headers }
+      DirtyFrames := 'TIT2' + MakeFourSize(5, True) + #0#0 + #3 + 'UmUm';
+      StackedMP3 := 'ID3' + #3#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames +
+                    'ID3' + #4#0#$80 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames +
+                    Audio;
+      WriteBytes(Root + 'stacked.mp3', StackedMP3);
+      Check(AudioStart(Root + 'stacked.mp3') = 2 * (10 + Length(DirtyFrames)),
+            'AudioStart pulou cabeçalhos ID3v2 empilhados');
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'stacked.mp3';
+        EchoTrack.SuggestedTitle := 'Limpo';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpSnowSkyEchoMini);
+        WriteBytes(Root + 'stacked_out.mp3', '');
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        WriteBytes(Root + 'stacked_out.mp3', OutMP3);
+        Check(AudioStart(Root + 'stacked_out.mp3') > 0, 'stacked_out.mp3 tem áudio válido após remover ID3 duplicado');
+      finally
+        OutMem.Free;
+      end;
+
+      { 5) Orphan Info VBR marker before valid MPEG frames }
+      WriteBytes(Root + 'orphan_info.mp3', StringOfChar(#0, 27) + 'Info' + #0#0#0#$0F + StringOfChar(#0, 100) + Audio);
+      Check(AudioStart(Root + 'orphan_info.mp3') = 0, 'AudioStart aceita Info órfão seguido de MPEG válido');
+
+      { 6) NormalizeEmbeddedCovers (embedded PNG -> 500x500 Baseline JPEG) }
+      RawPNG := ReadBytes(Root + 'folder.png');
+      DirtyFrames := 'APIC' + MakeFourSize(1 + 9 + 1 + 1 + 1 + Length(RawPNG), False) + #0#0 +
+                     #0 + 'image/png' + #0#3#0 + RawPNG;
+      DirtyMP3 := 'ID3' + #3#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'embed_png.mp3', DirtyMP3);
+      Service.Tracks[0].Path := Root + 'embed_png.mp3';
+      Service.Tracks[0].HasCover := True;
+      Service.Tracks[0].ProposedCoverData := '';
+      Service.Tracks[0].Selected := True;
+      Service.Tracks[1].Selected := False;
+      Service.Tracks[2].Selected := False;
+      Service.Preferences.DeviceProfile := dpSnowSkyEchoMini;
+      Check(Service.NormalizeEmbeddedCovers(True) = 1, 'NormalizeEmbeddedCovers converteu PNG embutido');
+      Check(IsBaselineJPEG(Service.Tracks[0].ProposedCoverData) and
+            GetImageDimensions(Service.Tracks[0].ProposedCoverData, CW, CH) and
+            (CW = 500) and (CH = 500),
+            'NormalizeEmbeddedCovers gerou Baseline JPEG 500x500');
     finally
       Service.Free;
     end;

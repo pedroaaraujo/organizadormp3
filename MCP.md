@@ -62,7 +62,7 @@ Passe `"device_profile": "snowsky_echo_mini"` em `configure_organization`, `fetc
 8. **`apply_changes`** com `confirm: true` — aplica com backup integral, staging atômico, verificação pós-escrita e histórico `operation.json`.
 9. `list_histories` → **`rehearse_undo`** → `undo_operation` (`confirm: true`) — reverte operações com segurança.
 
-## Lista completa de ferramentas (20)
+## Lista completa de ferramentas (21)
 
 | Ferramenta | Descrição |
 |---|---|
@@ -78,6 +78,7 @@ Passe `"device_profile": "snowsky_echo_mini"` em `configure_organization`, `fetc
 | `get_release_details` | Detalha álbum, faixa, disco e ano de uma edição. |
 | `fetch_cover` | Baixa capa do Cover Art Archive ou carrega imagem local e padroniza. |
 | `attach_folder_covers` | Detecta capas frontais em cada pasta (ignorando `verso`/`back`), padroniza e anexa. |
+| `normalize_embedded_covers` | Normaliza capas frontais já incorporadas fora do padrão do perfil (PNG, >500 px, progressivo ou >280 KiB) com cache SHA-1. |
 | `apply_catalog_match` | Aplica campos conferidos do MusicBrainz (e capa opcional) à faixa. |
 | `identify_by_audio` | Gera fingerprint via `fpcalc` e consulta AcoustID. |
 | `rehearse_apply` | **Ensaio (dry-run)** completo sem modificar o disco. |

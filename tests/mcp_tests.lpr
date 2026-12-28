@@ -210,7 +210,7 @@ begin
       RespObj := ParseJSONObj(Server.HandleMessage('{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'));
       try
         Arr := RespObj.Objects['result'].Arrays['tools'];
-        Check(Arr.Count = 20, '20 ferramentas MCP registradas (encontrado: ' + IntToStr(Arr.Count) + ')');
+        Check(Arr.Count = 21, '21 ferramentas MCP registradas (encontrado: ' + IntToStr(Arr.Count) + ')');
       finally
         RespObj.Free;
       end;

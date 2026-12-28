@@ -59,6 +59,7 @@ procedure Suggest(var T: TTrack);
 procedure ReadTags(var T: TTrack);
 function DeviceProfileToStr(Profile: TDeviceProfile): string;
 function StrToDeviceProfile(const S: string): TDeviceProfile;
+function DeUnsyncID3(const S: RawByteString): RawByteString;
 
 implementation
 
@@ -441,12 +442,36 @@ begin
   Result := Trim(Result);
 end;
 
+function DeUnsyncID3(const S: RawByteString): RawByteString;
+var
+  I, N: Integer;
+begin
+  Result := '';
+  N := Length(S);
+  if N = 0 then
+    Exit;
+  SetLength(Result, N);
+  I := 1;
+  N := 0;
+  while I <= Length(S) do
+  begin
+    Inc(N);
+    Result[N] := S[I];
+    if (S[I] = #$FF) and (I < Length(S)) and (S[I + 1] = #0) then
+      Inc(I, 2)
+    else
+      Inc(I);
+  end;
+  SetLength(Result, N);
+end;
+
 procedure ReadTags(var T: TTrack);
 var
   Stream: TFileStream;
-  Header, Data, FrameID, Value, V1: RawByteString;
+  Header, Data, FrameID, Value, V1, FrameBody: RawByteString;
   Size, FrameSize: LongWord;
   P, Version: Integer;
+  TagUnsync, FrameUnsync: Boolean;
 begin
   if IsFlacPathOrContent(T.Path) then
   begin
@@ -486,13 +511,22 @@ begin
       Exit;
 
     Version := Ord(Header[4]);
-    if not (Version in [3, 4]) then
+    if not (Version in [2, 3, 4]) then
     begin
       T.Note := 'ID3v2 não suportado nesta versão';
       Exit;
     end;
 
-    if (Ord(Header[6]) and $C0) <> 0 then
+    TagUnsync := (Version = 4) and ((Ord(Header[6]) and $80) <> 0);
+    if (Version = 4) then
+    begin
+      if (Ord(Header[6]) and $40) <> 0 then
+      begin
+        T.Note := 'ID3 com extensão: leitura parcial';
+        Exit;
+      end;
+    end
+    else if (Ord(Header[6]) and $C0) <> 0 then
     begin
       T.Note := 'ID3 com extensão ou dessincronização: leitura parcial';
       Exit;
@@ -506,6 +540,48 @@ begin
     if Size > 0 then
       Stream.ReadBuffer(Data[1], Size);
 
+    if Version = 2 then
+    begin
+      P := 1;
+      while P + 5 <= Length(Data) do
+      begin
+        FrameID := Copy(Data, P, 3);
+        if FrameID[1] = #0 then
+          Break;
+        FrameSize := (LongWord(Ord(Data[P + 3])) shl 16) or
+                     (LongWord(Ord(Data[P + 4])) shl 8) or
+                     LongWord(Ord(Data[P + 5]));
+        if FrameSize > LongWord(Length(Data) - P - 5) then
+          raise Exception.Create('Quadro ID3v2.2 truncado');
+        if FrameSize > 0 then
+        begin
+          if FrameID = 'PIC' then
+            T.HasCover := True
+          else
+          begin
+            Value := DecodeTextFrame(Copy(Data, P + 6, FrameSize));
+            if Value <> '' then
+            begin
+              if FrameID = 'TT2' then
+                T.Title := Value
+              else if FrameID = 'TP1' then
+                T.Artist := Value
+              else if FrameID = 'TAL' then
+                T.Album := Value
+              else if FrameID = 'TRK' then
+                T.TrackNumber := Value
+              else if FrameID = 'TPA' then
+                T.DiscNumber := Value
+              else if FrameID = 'TYE' then
+                T.Year := Value;
+            end;
+          end;
+        end;
+        Inc(P, 6 + FrameSize);
+      end;
+      Exit;
+    end;
+
     P := 1;
     while P + 9 <= Length(Data) do
     begin
@@ -517,13 +593,18 @@ begin
       if FrameSize > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro ID3 truncado');
 
-      if (Data[P + 9] = #0) and (FrameSize > 0) then
+      FrameUnsync := (Version = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
+      if (((Version = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+          ((Version = 3) and (Data[P + 9] = #0))) and (FrameSize > 0) then
       begin
         if FrameID = 'APIC' then
           T.HasCover := True
         else
         begin
-          Value := DecodeTextFrame(Copy(Data, P + 10, FrameSize));
+          FrameBody := Copy(Data, P + 10, FrameSize);
+          if TagUnsync or FrameUnsync then
+            FrameBody := DeUnsyncID3(FrameBody);
+          Value := DecodeTextFrame(FrameBody);
           if Value <> '' then
           begin
             if FrameID = 'TIT2' then
@@ -541,7 +622,7 @@ begin
           end;
         end;
       end
-      else
+      else if FrameSize > 0 then
         T.Note := 'Alguns quadros especiais não foram lidos';
 
       Inc(P, 10 + FrameSize);

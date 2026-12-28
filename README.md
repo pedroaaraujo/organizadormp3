@@ -20,7 +20,7 @@ lazbuild organizador_mp3_mcp.lpi   # MCP headless em bin/organizador_mp3_mcp
 ## Recursos principais
 
 - **Suporte nativo a MP3 e FLAC (sem `metaflac` externo):**
-  - MP3: leitura/escrita ID3v2.3/v2.4, tolerância a status flags benignos (`TLEN`), quadros vazios de 0 byte (`WOAF`/`WOAR`/`WOAS`) e padding nulo inicial antes do primeiro quadro MPEG.
+  - MP3: leitura/escrita ID3v2.3/v2.4 (incluindo ID3v2.4 com dessincronização `$80`, `TXXX` seguro, cabeçalhos ID3v2 empilhados e marcadores VBR `Info`/`Xing` órfãos), leitura e upgrade de ID3v2.2 para ID3v2.3, tolerância a status flags benignos (`TLEN`), quadros vazios de 0 byte (`WOAF`/`WOAR`/`WOAS`) e padding nulo inicial (até 64 KiB) antes do primeiro quadro MPEG.
   - FLAC: leitura/escrita de `STREAMINFO`, `VORBIS_COMMENT` UTF-8 e `METADATA_BLOCK_PICTURE`, remoção de cabeçalho ID3v2 espúrio antes de `fLaC`, detecção de `max_block_size > 4096` (alerta para Echo Mini) e preservação byte-a-byte do áudio.
 - **Perfil SnowSky Echo Mini (`snowsky_echo_mini`):**
   - Converte/grava MP3 em **ID3v2.3** (UTF-16LE + `TYER`).
@@ -36,7 +36,7 @@ lazbuild organizador_mp3_mcp.lpi   # MCP headless em bin/organizador_mp3_mcp
   - Modelo de pasta: `{artista}`, `{album}`, `{ano}`, `{disco}` (ex.: `{artista}/{album}` ou `{artista}/{ano} - {album}`).
   - Criação segura de subpastas dentro da biblioteca e remoção automática de pastas vazias ao mover ou desfazer.
 - **Ensaio (Dry-Run) antes de aplicar:** valida hashes SHA-1, permissões, colisões Unicode, subpastas a criar e gravação ID3/FLAC **em memória** sem modificar nenhum byte no disco.
-- **Servidor MCP nativo (`organizador_mp3_mcp`):** 20 ferramentas stdio JSON-RPC 2.0 sem dependência de GTK2/X11. Consulte [MCP.md](MCP.md).
+- **Servidor MCP nativo (`organizador_mp3_mcp`):** 21 ferramentas stdio JSON-RPC 2.0 (incluindo `attach_folder_covers` e `normalize_embedded_covers`) sem dependência de GTK2/X11. Consulte [MCP.md](MCP.md).
 - **Histórico e restauração:** cópias integrais em `.organizador-mp3/historico/<id>/`, ensaio de desfazer (`rehearse_undo`) e navegador visual de históricos (`HistoryForm`).
 
 ## Fluxo de uso (GUI)
