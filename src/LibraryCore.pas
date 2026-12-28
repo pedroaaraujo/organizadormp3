@@ -152,16 +152,76 @@ begin
   Result := S;
 end;
 
+function CleanYear(const RawYear: string): string;
+var
+  S: string;
+  Y, I: Integer;
+begin
+  Result := '';
+  S := Trim(RawYear);
+  if Length(S) < 4 then
+    Exit;
+  for I := 1 to 4 do
+    if not (S[I] in ['0'..'9']) then
+      Exit(S);
+  if TryStrToInt(Copy(S, 1, 4), Y) and (Y >= 1900) and (Y <= 2100) then
+    Result := Copy(S, 1, 4)
+  else
+    Result := S;
+end;
+
+function IsPlaceholderTitle(const S: string): Boolean;
+var
+  L, Rest: string;
+  N: Integer;
+begin
+  L := LowerCase(Trim(S));
+  Result := False;
+  if Copy(L, 1, 6) = 'track ' then
+  begin
+    Rest := Trim(Copy(L, 7, MaxInt));
+    Result := TryStrToInt(Rest, N);
+  end
+  else if Copy(L, 1, 6) = 'faixa ' then
+  begin
+    Rest := Trim(Copy(L, 7, MaxInt));
+    Result := TryStrToInt(Rest, N);
+  end
+  else if Copy(L, 1, 6) = 'audio ' then
+  begin
+    Rest := Trim(Copy(L, 7, MaxInt));
+    Result := TryStrToInt(Rest, N);
+  end;
+end;
+
 procedure Suggest(var T: TTrack);
 var
-  Base, First, Second, Rest: string;
+  Base, First, Second, Third, Rest, Prefix: string;
   FileArtist, FileTrack, FileTitle: string;
-  P, N, O: Integer;
+  P, P2, N, O, Sp: Integer;
   Inferred: Boolean;
 
   function IsTrackNumber(const Value: string): Boolean;
   begin
-    Result := (Length(Value) <= 3) and TryStrToInt(Value, N) and (N > 0);
+    Result := (Length(Value) >= 1) and (Length(Value) <= 3) and TryStrToInt(Value, N) and (N > 0);
+  end;
+
+  function StripLeadingDotNumber(const S: string; out Num, Tail: string): Boolean;
+  var
+    Idx: Integer;
+  begin
+    Result := False;
+    Num := '';
+    Tail := '';
+    Idx := 1;
+    while (Idx <= Length(S)) and (S[Idx] in ['0'..'9']) do
+      Inc(Idx);
+    if (Idx > 1) and (Idx <= 4) and (Idx < Length(S)) and (S[Idx] = '.') then
+    begin
+      Num := Copy(S, 1, Idx - 1);
+      Tail := Trim(Copy(S, Idx + 1, MaxInt));
+      Result := Tail <> '';
+    end;
   end;
 
 begin
@@ -172,10 +232,13 @@ begin
   T.SuggestedArtist := NormalizeText(T.Artist);
   T.SuggestedAlbum := NormalizeText(T.Album);
   T.SuggestedTrack := Trim(T.TrackNumber);
-  T.SuggestedYear := Trim(T.Year);
+  T.SuggestedYear := CleanYear(T.Year);
   T.SuggestedDisc := Trim(T.DiscNumber);
   T.ManuallyEdited := False;
   T.Evidence := 'Normalização das tags existentes';
+
+  if (T.SuggestedYear <> Trim(T.Year)) and (T.SuggestedYear <> '') then
+    T.Origins[4] := 'Ano normalizado (4 dígitos)';
 
   Base := NormalizeText(ChangeFileExt(ExtractFileName(T.Path), ''));
   FileArtist := '';
@@ -211,6 +274,59 @@ begin
         T.PatternLabel := 'Artista - Faixa - Título';
       end;
     end;
+  end
+  else if StripLeadingDotNumber(Base, First, Rest) then
+  begin
+    FileTrack := First;
+    FileTitle := Rest;
+    T.PatternLabel := 'Faixa. Título';
+  end
+  else
+  begin
+    { Try NN-Title-Artist (tight hyphens) }
+    P := Pos('-', Base);
+    if P > 1 then
+    begin
+      First := Trim(Copy(Base, 1, P - 1));
+      Rest := Trim(Copy(Base, P + 1, MaxInt));
+      P2 := Pos('-', Rest);
+      if IsTrackNumber(First) and (P2 > 1) then
+      begin
+        Second := Trim(Copy(Rest, 1, P2 - 1));
+        Third := Trim(Copy(Rest, P2 + 1, MaxInt));
+        if (Second <> '') and (Third <> '') then
+        begin
+          FileTrack := First;
+          FileTitle := Second;
+          FileArtist := Third;
+          T.PatternLabel := 'Faixa-Título-Artista';
+        end;
+      end
+      else if (T.SuggestedArtist <> '') and (Rest <> '') and
+              (LowerCase(NormalizeText(Rest)) = LowerCase(T.SuggestedArtist)) then
+      begin
+        FileTitle := First;
+        FileArtist := Rest;
+        T.PatternLabel := 'Título-Artista';
+      end;
+    end;
+
+    { Try NN Title (1-2 digits followed by space and title) }
+    if T.PatternLabel = 'Nome simples' then
+    begin
+      Sp := Pos(' ', Base);
+      if (Sp >= 2) and (Sp <= 3) then
+      begin
+        Prefix := Copy(Base, 1, Sp - 1);
+        Rest := Trim(Copy(Base, Sp + 1, MaxInt));
+        if IsTrackNumber(Prefix) and (Rest <> '') then
+        begin
+          FileTrack := Prefix;
+          FileTitle := Rest;
+          T.PatternLabel := 'Faixa Título';
+        end;
+      end;
+    end;
   end;
 
   Inferred := False;
@@ -226,11 +342,14 @@ begin
     T.Origins[3] := 'Nome do arquivo — conferir';
     Inferred := True;
   end;
-  if T.SuggestedTitle = '' then
+  if (T.SuggestedTitle = '') or IsPlaceholderTitle(T.SuggestedTitle) then
   begin
-    T.SuggestedTitle := FileTitle;
-    T.Origins[0] := 'Nome do arquivo — conferir';
-    Inferred := True;
+    if FileTitle <> '' then
+    begin
+      T.SuggestedTitle := FileTitle;
+      T.Origins[0] := 'Nome do arquivo — conferir';
+      Inferred := True;
+    end;
   end;
 
   if Inferred then

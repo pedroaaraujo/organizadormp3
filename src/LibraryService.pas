@@ -126,6 +126,7 @@ type
     function BatchUpdateAlbum(SourceIndex: Integer; Fields: TBatchFields;
       OnlyEmpty, WholeFolder: Boolean): Integer;
     function InferFolderArtists(const Folder: string; AllFolders: Boolean): Integer;
+    function AttachFolderCovers(OnlyMissing: Boolean): Integer;
 
     function SearchCatalog(const Artist, Title, Contact: string): TRecordings;
     function GetRecordingReleases(const RecordingID, Contact: string; out Total: Integer): TReleases;
@@ -156,6 +157,7 @@ type
     property LastRehearsalID: string read FLastRehearsalID;
   end;
 
+function FindFolderCoverImage(const Folder: string): string;
 function RehearsalStatusText(Status: TRehearsalStatus): string;
 function FormatRehearsalReport(const Report: TRehearsalReport): string;
 function FormatUndoRehearsalReport(const Report: TUndoRehearsalReport): string;
@@ -164,6 +166,131 @@ implementation
 
 uses
   sha1, fpjson, jsonparser, FileSafety, CoverValidation, CoverProcessor, HTTPSProxy;
+
+function FindFolderCoverImage(const Folder: string): string;
+var
+  Dir, LowerName, BaseName, Ext: string;
+  Rec: TSearchRec;
+  BestPath: string;
+  BestScore: Integer;
+  Score: Integer;
+  Size: Int64;
+  BestSize: Int64;
+begin
+  Result := '';
+  BestPath := '';
+  BestScore := -1;
+  BestSize := -1;
+  Dir := IncludeTrailingPathDelimiter(Folder);
+  if FindFirst(Dir + '*', faAnyFile, Rec) <> 0 then
+    Exit;
+  try
+    repeat
+      if (Rec.Name = '.') or (Rec.Name = '..') or ((Rec.Attr and faDirectory) <> 0) then
+        Continue;
+      Ext := LowerCase(ExtractFileExt(Rec.Name));
+      if (Ext <> '.jpg') and (Ext <> '.jpeg') and (Ext <> '.png') then
+        Continue;
+      LowerName := LowerCase(Rec.Name);
+      BaseName := ChangeFileExt(LowerName, '');
+
+      { Ignore back covers and tiny thumbnails }
+      if (Pos('verso', LowerName) > 0) or (Pos('back', LowerName) > 0) or
+         (Pos('contra', LowerName) > 0) or (Pos('inlay', LowerName) > 0) or
+         (Pos('tray', LowerName) > 0) or (Pos('small', LowerName) > 0) then
+        Continue;
+
+      Size := Rec.Size;
+      if (Size <= 0) or (Size > 4 * 1024 * 1024) then
+        Continue;
+
+      if BaseName = 'folder' then
+        Score := 100
+      else if BaseName = 'cover' then
+        Score := 95
+      else if BaseName = 'front' then
+        Score := 90
+      else if (Pos('albumart', LowerName) > 0) and (Pos('large', LowerName) > 0) then
+        Score := 80
+      else
+        Score := 50;
+
+      if (Score > BestScore) or ((Score = BestScore) and (Size > BestSize)) then
+      begin
+        BestScore := Score;
+        BestSize := Size;
+        BestPath := Dir + Rec.Name;
+      end;
+    until FindNext(Rec) <> 0;
+  finally
+    FindClose(Rec);
+  end;
+  Result := BestPath;
+end;
+
+function TLibraryService.AttachFolderCovers(OnlyMissing: Boolean): Integer;
+var
+  Folders: TStringList;
+  I, J: Integer;
+  Dir, CoverFile, Desc: string;
+  Data: RawByteString;
+  AnyTarget: Boolean;
+begin
+  Result := 0;
+  Folders := TStringList.Create;
+  try
+    Folders.Sorted := True;
+    Folders.Duplicates := dupIgnore;
+    for I := 0 to High(Tracks) do
+      if Tracks[I].Selected then
+        Folders.Add(ExtractFilePath(Tracks[I].Path));
+
+    for I := 0 to Folders.Count - 1 do
+    begin
+      Dir := Folders[I];
+      AnyTarget := False;
+      for J := 0 to High(Tracks) do
+      begin
+        if (ExtractFilePath(Tracks[J].Path) = Dir) and Tracks[J].Selected and
+           (not OnlyMissing or (not Tracks[J].HasCover and (Tracks[J].ProposedCoverData = ''))) then
+        begin
+          AnyTarget := True;
+          Break;
+        end;
+      end;
+      if not AnyTarget then
+        Continue;
+
+      CoverFile := FindFolderCoverImage(Dir);
+      if CoverFile = '' then
+        Continue;
+
+      try
+        Data := LoadCoverFile(CoverFile, Desc, Preferences.DeviceProfile);
+      except
+        Continue;
+      end;
+
+      for J := 0 to High(Tracks) do
+      begin
+        if (ExtractFilePath(Tracks[J].Path) = Dir) and Tracks[J].Selected and
+           (not OnlyMissing or (not Tracks[J].HasCover and (Tracks[J].ProposedCoverData = ''))) then
+        begin
+          Tracks[J].ProposedCoverData := Data;
+          Tracks[J].CoverDescription := Desc;
+          Tracks[J].CoverSource := CoverFile;
+          Tracks[J].SuggestedCoverURL := '';
+          Tracks[J].Origins[6] := 'Capa local da pasta — automática';
+          Inc(Result);
+        end;
+      end;
+    end;
+  finally
+    Folders.Free;
+  end;
+
+  SaveSessionFile;
+end;
 
 function RehearsalStatusText(Status: TRehearsalStatus): string;
 begin

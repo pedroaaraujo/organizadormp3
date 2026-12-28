@@ -45,6 +45,7 @@ type
     ApplyTemplate: TButton;
     btnInferArtist: TButton;
     btnExportCSV: TButton;
+    btnDetectCovers: TButton;
     pnlWorkspace: TPanel;
     pnlMainArea: TPanel;
     LibraryGrid: TStringGrid;
@@ -93,6 +94,7 @@ type
     miIdentifyAudio: TMenuItem;
     miBatchAlbum: TMenuItem;
     miInferArtist: TMenuItem;
+    miDetectCovers: TMenuItem;
     miSep2: TMenuItem;
     miRehearseApply: TMenuItem;
     miUndoHistory: TMenuItem;
@@ -127,6 +129,7 @@ type
     procedure btnCancelScanClick(Sender: TObject);
     procedure btnToggleOrgClick(Sender: TObject);
     procedure btnInferArtistClick(Sender: TObject);
+    procedure btnDetectCoversClick(Sender: TObject);
     procedure btnImportCoverClick(Sender: TObject);
     procedure btnDiscardCoverClick(Sender: TObject);
     procedure ApplyTemplateClick(Sender: TObject);
@@ -189,7 +192,7 @@ implementation
 
 uses
   CatalogForm, OperationForm, HistoryForm, CoverProcessor, CoverPreview,
-  ReviewWorkflow, WorkflowDialogs, TagWriter;
+  ReviewWorkflow, WorkflowDialogs, TagWriter, LibraryService;
 
 procedure TLibraryForm.SetupGrids;
 const
@@ -583,6 +586,7 @@ begin
     actRehearseAndApply.Enabled := SelectedCount > 0;
     actExportCSV.Enabled := Length(FTracks) > 0;
     btnInferArtist.Enabled := FCurrent >= 0;
+    btnDetectCovers.Enabled := Length(FTracks) > 0;
     btnSelectPage.Enabled := R > 0;
     UnselectPage.Enabled := R > 0;
   finally
@@ -885,6 +889,29 @@ begin
     '%d proposta(s) receberam um artista. São necessárias pelo menos três tags concordantes na mesma pasta.',
     [Count]
   ));
+end;
+
+procedure TLibraryForm.btnDetectCoversClick(Sender: TObject);
+var
+  Service: TLibraryService;
+  Count: Integer;
+begin
+  if (Length(FTracks) = 0) or IsScanning then
+    Exit;
+  Service := TLibraryService.Create(SessionPath);
+  try
+    Service.Tracks := Copy(FTracks, 0, Length(FTracks));
+    Service.Preferences := FPreferences;
+    Service.Preferences.DeviceProfile := FPreferences.DeviceProfile;
+    Count := Service.AttachFolderCovers(True);
+    FTracks := Copy(Service.Tracks, 0, Length(Service.Tracks));
+  finally
+    Service.Free;
+  end;
+  RefreshPlan;
+  LoadEditor;
+  ScheduleSave;
+  ShowMessage(Format('%d música(s) receberam capa local detectada automaticamente nas pastas.', [Count]));
 end;
 
 procedure TLibraryForm.actExportCSVExecute(Sender: TObject);

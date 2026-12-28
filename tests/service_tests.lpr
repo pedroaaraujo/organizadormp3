@@ -324,6 +324,42 @@ begin
       finally
         OutMem.Free;
       end;
+
+      { Dirty year cleanup & new filename patterns }
+      EchoTrack := Default(TTrack);
+      EchoTrack.Path := Root + '01. O Sequestro.mp3';
+      EchoTrack.Year := '1974/15º';
+      EchoTrack.Title := 'Track 16';
+      Suggest(EchoTrack);
+      Check(EchoTrack.SuggestedYear = '1974', 'limpou ano 1974/15º -> 1974');
+      Check(EchoTrack.SuggestedTrack = '01', 'extraiu faixa de "01. Título"');
+      Check(EchoTrack.SuggestedTitle = 'O Sequestro', 'substituiu placeholder Track 16');
+
+      EchoTrack := Default(TTrack);
+      EchoTrack.Path := Root + '02-Marcas De Um Amor-Goiano & Paranaense.mp3';
+      Suggest(EchoTrack);
+      Check(EchoTrack.SuggestedTrack = '02', 'extraiu faixa de NN-Título-Artista');
+      Check(EchoTrack.SuggestedTitle = 'Marcas De Um Amor', 'extraiu título de NN-Título-Artista');
+      Check(EchoTrack.SuggestedArtist = 'Goiano & Paranaense', 'extraiu artista de NN-Título-Artista');
+
+      EchoTrack := Default(TTrack);
+      EchoTrack.Path := Root + '1  Cavalo Preto.mp3';
+      Suggest(EchoTrack);
+      Check(EchoTrack.SuggestedTrack = '1', 'extraiu faixa de "1  Cavalo Preto"');
+      Check(EchoTrack.SuggestedTitle = 'Cavalo Preto', 'extraiu título de "1  Cavalo Preto"');
+
+      { Folder cover auto-detection ignores (Verso).jpg }
+      CreateSamplePNG(Root + 'Album(Verso).png');
+      CreateSamplePNG(Root + 'folder.png');
+      Check(ExtractFileName(FindFolderCoverImage(Root)) = 'folder.png', 'prioriza folder.png e ignora (Verso)');
+      Service.Tracks[0].HasCover := False;
+      Service.Tracks[0].ProposedCoverData := '';
+      Service.Tracks[0].Selected := True;
+      Service.Tracks[1].ProposedCoverData := '';
+      Service.Tracks[2].ProposedCoverData := '';
+      Service.Preferences.DeviceProfile := dpSnowSkyEchoMini;
+      Check(Service.AttachFolderCovers(True) >= 1, 'AttachFolderCovers anexou capa local');
+      Check(IsBaselineJPEG(Service.Tracks[0].ProposedCoverData), 'AttachFolderCovers gerou Baseline JPEG Echo Mini');
     finally
       Service.Free;
     end;

@@ -362,8 +362,18 @@ object LibraryForm: TLibraryForm
       Left = 1067
       Height = 30
       Top = 24
-      Width = 140
+      Width = 128
       TabOrder = 5
+    end
+    object btnDetectCovers: TButton
+      Left = 1203
+      Height = 30
+      Top = 24
+      Width = 148
+      Caption = 'Detectar capas'
+      Enabled = False
+      TabOrder = 6
+      OnClick = btnDetectCoversClick
     end
   end
   object pnlWorkspace: TPanel
@@ -767,6 +777,10 @@ object LibraryForm: TLibraryForm
       object miInferArtist: TMenuItem
         Caption = 'Inferir artista da pasta'
         OnClick = btnInferArtistClick
+      end
+      object miDetectCovers: TMenuItem
+        Caption = 'Detectar capas das pastas'
+        OnClick = btnDetectCoversClick
       end
       object miSep2: TMenuItem
         Caption = '-'

@@ -277,6 +277,14 @@ begin
     'Exporta todas as propostas, origens, conflitos e destinos em um arquivo CSV UTF-8.',
     P, ['output_path']));
 
+  { 20. attach_folder_covers }
+  P := TJSONObject.Create;
+  P.Add('only_missing', PropBoolean('Se true, anexa apenas às faixas sem capa incorporada/proposta.', True));
+  P.Add('device_profile', PropString('Perfil opcional: standard ou snowsky_echo_mini (500x500 Baseline JPEG).'));
+  Tools.Add(BuildToolDef('attach_folder_covers',
+    'Detecta automaticamente capas frontais (.jpg/.jpeg/.png) em cada pasta (ignorando verso/back), padroniza e anexa às faixas selecionadas.',
+    P, []));
+
   Res := TJSONObject.Create;
   Res.Add('tools', Tools);
   Result := BuildResult(ID, Res);
@@ -720,6 +728,16 @@ begin
           FService.ExportCSV(Args.Get('output_path', ''));
           Payload.Add('output_path', ExpandFileName(Args.Get('output_path', '')));
           Payload.Add('exported_tracks', Length(FService.Tracks));
+          Result := BuildToolSuccess(ID, Payload);
+          Payload := nil;
+        end
+        else if ToolName = 'attach_folder_covers' then
+        begin
+          if Args.Find('device_profile') <> nil then
+            FService.Preferences.DeviceProfile := StrToDeviceProfile(Args.Get('device_profile', 'standard'));
+          Count := FService.AttachFolderCovers(Args.Get('only_missing', True));
+          Payload.Add('attached_count', Count);
+          Payload.Add('device_profile', DeviceProfileToStr(FService.Preferences.DeviceProfile));
           Result := BuildToolSuccess(ID, Payload);
           Payload := nil;
         end
