@@ -1,0 +1,271 @@
+program service_tests;
+
+{$mode objfpc}{$H+}
+
+uses
+  {$IFDEF UNIX}cthreads, cwstring,{$ENDIF}
+  Classes, SysUtils, FPImage, FPWritePNG,
+  LibraryCore, LibraryReview, LibraryOperations, LibraryService,
+  FileSafety, TagWriter, ReviewWorkflow, CoverProcessor;
+
+var
+  Root, SessionFile, CoverPath, Audio, OrigHash, ManifestPath, TargetPath, Err: string;
+  Service: TLibraryService;
+  Warnings: TStringArray;
+  Report: TRehearsalReport;
+  UndoReport: TUndoRehearsalReport;
+  Op: TLibraryOperation;
+  Histories: THistoryEntries;
+  T: TTrack;
+  Checks, Updated, Idx1: Integer;
+  Desc: string;
+
+procedure Check(OK: Boolean; const Msg: string);
+begin
+  Inc(Checks);
+  if not OK then
+    raise Exception.Create('Falha: ' + Msg);
+end;
+
+function ReadBytes(const Path: string): RawByteString;
+var
+  S: TFileStream;
+begin
+  Result := '';
+  S := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
+  try
+    SetLength(Result, S.Size);
+    if S.Size > 0 then
+      S.ReadBuffer(Result[1], S.Size);
+  finally
+    S.Free;
+  end;
+end;
+
+procedure WriteBytes(const Path: string; const Data: RawByteString);
+var
+  S: TFileStream;
+begin
+  S := TFileStream.Create(Path, fmCreate);
+  try
+    if Data <> '' then
+      S.WriteBuffer(Data[1], Length(Data));
+  finally
+    S.Free;
+  end;
+end;
+
+procedure CreateSamplePNG(const Path: string);
+var
+  Img: TFPMemoryImage;
+  Writer: TFPWriterPNG;
+  X, Y: Integer;
+  C: TFPColor;
+begin
+  Img := TFPMemoryImage.Create(64, 64);
+  Writer := TFPWriterPNG.Create;
+  try
+    C.Alpha := 65535;
+    for Y := 0 to 63 do
+      for X := 0 to 63 do
+      begin
+        C.Red := X * 1000;
+        C.Green := Y * 1000;
+        C.Blue := 32000;
+        Img.Colors[X, Y] := C;
+      end;
+    Img.SaveToFile(Path, Writer);
+  finally
+    Writer.Free;
+    Img.Free;
+  end;
+end;
+
+procedure CleanDir(const Folder: string);
+var
+  R: TSearchRec;
+  P: string;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*', faAnyFile, R) <> 0 then
+    Exit;
+  try
+    repeat
+      if (R.Name = '.') or (R.Name = '..') then
+        Continue;
+      P := IncludeTrailingPathDelimiter(Folder) + R.Name;
+      if (R.Attr and faDirectory) <> 0 then
+      begin
+        CleanDir(P);
+        RemoveDir(P);
+      end
+      else
+        DeleteFile(P);
+    until FindNext(R) <> 0;
+  finally
+    FindClose(R);
+  end;
+end;
+
+begin
+  Audio := ReadBytes('tests/fixtures/silence.mp3');
+  Root := GetTempFileName(GetTempDir, 'srv');
+  DeleteFile(Root);
+  CreateDir(Root);
+  Root := IncludeTrailingPathDelimiter(Root);
+  SessionFile := Root + 'session.json';
+  CoverPath := Root + 'capa.png';
+
+  try
+    { Folder template validation }
+    Check(ValidateFolderTemplate('') = '', 'modelo de pasta vazio permitido');
+    Check(ValidateFolderTemplate('{artista}/{album}') = '', 'modelo de pasta artista/album válido');
+    Check(ValidateFolderTemplate('{artista}/{ano} - {album}') = '', 'modelo de pasta com ano válido');
+    Check(ValidateFolderTemplate('../{artista}') <> '', 'bloqueia path traversal ..');
+    Check(ValidateFolderTemplate('/{artista}') <> '', 'bloqueia barra inicial');
+    Check(ValidateFolderTemplate('{artista}/') <> '', 'bloqueia barra final');
+    Check(ValidateFolderTemplate('{artista}//{album}') <> '', 'bloqueia segmento vazio');
+    Check(ValidateFolderTemplate('{invalido}/{album}') <> '', 'bloqueia token desconhecido');
+    Check(ValidateFolderTemplate('.organizador-mp3/{album}') <> '', 'bloqueia pasta reservada');
+
+    { Create 3 MP3 files in root }
+    WriteBytes(Root + 'BandaX - 01 - Faixa Um.mp3', Audio);
+    WriteBytes(Root + 'BandaX - 02 - Faixa Dois.mp3', Audio);
+    WriteBytes(Root + 'BandaX - 03 - Faixa Tres.mp3', Audio);
+    CreateSamplePNG(CoverPath);
+    OrigHash := FileDigest(Root + 'BandaX - 01 - Faixa Um.mp3');
+
+    Service := TLibraryService.Create(SessionFile);
+    try
+      Service.ScanLibrary(Root, Warnings);
+      Check(Length(Service.Tracks) = 3, 'scan detectou 3 faixas');
+      Check(FileExists(SessionFile), 'sessão foi salva após scan');
+
+      { Set album & year on track 1, batch propagate to others }
+      Idx1 := Service.FindTrackIndex(-1, Root + 'BandaX - 01 - Faixa Um.mp3');
+      Check(Idx1 >= 0, 'encontrou Faixa Um');
+      Service.UpdateTrackProposal(Idx1,
+        False, '', True, 'Banda X', True, 'Primeiro Álbum',
+        False, '', True, '1', True, '2024', True, True);
+      Service.AttachLocalCover(Idx1, CoverPath, Desc);
+      Check(Service.Tracks[Idx1].ProposedCoverData <> '', 'capa local anexada à faixa 1');
+
+      { Batch copy album/year/cover to other tracks in same folder (unify artist) }
+      Updated := Service.BatchUpdateAlbum(Idx1, [bfArtist, bfAlbum, bfYear, bfCover], False, True);
+      Check(Updated = 2, 'batch atualizou 2 faixas restantes');
+      Check(Service.Tracks[0].SuggestedAlbum = 'Primeiro Álbum', 'álbum propagado');
+      Check(Service.Tracks[2].ProposedCoverData <> '', 'capa propagada');
+
+      { Configure folder organization }
+      Service.ConfigureOrganization('{faixa:02} - {titulo}', '{artista}/{album}', True);
+      Check(Service.Preferences.OrganizeFolders, 'organização em pastas habilitada');
+      Check(Service.Tracks[Idx1].Conflict = '', 'sem conflito com modelo de pasta');
+
+      TargetPath := Service.Tracks[Idx1].SuggestedTargetPath;
+      Check(Pos('Banda X' + PathDelim + 'Primeiro Álbum' + PathDelim + '01 - Faixa Um.mp3', TargetPath) > 0,
+        'destino proposto dentro da subpasta esperada: ' + TargetPath);
+
+      { Rehearsal (dry-run) must NOT modify anything on disk }
+      Report := Service.RehearseApply(AllTagFields, True, True, True);
+      Check(Report.TotalSelected = 3, 'ensaio cobriu 3 faixas');
+      Check(Report.ReadyCount = 3, 'ensaio aprovou 3 faixas');
+      Check(Report.BlockedCount = 0, 'nenhuma faixa bloqueada');
+      Check(Length(Report.DirectoriesToCreate) = 2, 'relata criação de Banda X e Banda X/Primeiro Álbum');
+      Check(FileExists(Root + 'BandaX - 01 - Faixa Um.mp3'), 'ensaio não moveu arquivo');
+      Check(FileDigest(Root + 'BandaX - 01 - Faixa Um.mp3') = OrigHash, 'ensaio não alterou bytes');
+      Check(not DirectoryExists(Root + 'Banda X'), 'ensaio não criou subpastas');
+      Check(Length(Report.Items[0].FieldDiffs) >= 4, 'ensaio gerou diffs de campos');
+      Check(Report.Items[0].WillUpdateCover, 'ensaio detectou capa nova');
+      Check(Report.RehearsalID <> '', 'ensaio gerou ID');
+
+      { Rehearsal detects invalid ID3/audio corruption in memory }
+      WriteBytes(Root + 'corrupt.mp3', 'nao eh mp3');
+      Service.ScanLibrary(Root, Warnings);
+      Service.UpdateTrackProposal(Service.FindTrackIndex(-1, Root + 'corrupt.mp3'),
+        False, '', True, 'X', True, 'Y', False, '', False, '', False, '', True, True);
+      Report := Service.RehearseApply([tfTitle], True, True, True);
+      Check(Report.BlockedCount >= 1, 'ensaio bloqueia MP3 inválido na verificação em memória');
+
+      { Unselect corrupt file and re-setup clean 3 tracks }
+      DeleteFile(Root + 'corrupt.mp3');
+      Service.ScanLibrary(Root, Warnings);
+      Check(Length(Service.Tracks) = 3, 'rescan limpo com 3 faixas');
+      Idx1 := Service.FindTrackIndex(-1, Root + 'BandaX - 01 - Faixa Um.mp3');
+      Service.UpdateTrackProposal(Idx1,
+        False, '', True, 'Banda X', True, 'Primeiro Álbum',
+        False, '', True, '1', True, '2024', True, True);
+      Service.AttachLocalCover(Idx1, CoverPath, Desc);
+      Service.BatchUpdateAlbum(Idx1, [bfArtist, bfAlbum, bfYear, bfCover], False, True);
+      Service.ConfigureOrganization('{faixa:02} - {titulo}', '{artista}/{album}', True);
+
+      { Apply external modification to track 0 and verify rehearsal catches it }
+      WriteBytes(Root + 'BandaX - 01 - Faixa Um.mp3', Audio + 'mudanca');
+      Report := Service.RehearseApply(AllTagFields, True, True, True);
+      Check(Report.BlockedCount = 1, 'ensaio detectou arquivo alterado após análise');
+      WriteBytes(Root + 'BandaX - 01 - Faixa Um.mp3', Audio);
+
+      { Apply for real into subfolders }
+      Op := Service.ApplyChanges(AllTagFields, True, True);
+      try
+        ManifestPath := Op.Manifest;
+        Check(FileExists(ManifestPath), 'manifesto salvo');
+        Check(Op.Items[0].State = 'applied', 'faixa 0 aplicada: ' + Op.Summary);
+        Check(FileExists(Root + 'Banda X' + PathDelim + 'Primeiro Álbum' + PathDelim + '01 - Faixa Um.mp3'),
+          'arquivo movido para subpasta');
+        Check(not FileExists(Root + 'BandaX - 01 - Faixa Um.mp3'), 'origem removida');
+
+        T := Default(TTrack);
+        T.Path := Root + 'Banda X' + PathDelim + 'Primeiro Álbum' + PathDelim + '01 - Faixa Um.mp3';
+        ReadTags(T);
+        Check(T.Artist = 'Banda X', 'tag artista gravada');
+        Check(T.Album = 'Primeiro Álbum', 'tag álbum gravada');
+        Check(T.Year = '2024', 'tag ano gravada');
+        Check(T.HasCover, 'capa incorporada');
+      finally
+        Op.Free;
+      end;
+
+      { ListHistories }
+      Histories := Service.ListHistories(Root);
+      Check(Length(Histories) = 1, 'histórico listado');
+      Check(Histories[0].AppliedCount = 3, '3 aplicados no histórico');
+
+      { RehearseUndo (dry-run) }
+      UndoReport := Service.RehearseUndo(ManifestPath);
+      Check(UndoReport.RestorableCount = 3, 'ensaio de desfazer encontrou 3 restauráveis');
+      Check(UndoReport.BlockedCount = 0, 'nenhum item bloqueado no desfazer');
+      Check(FileExists(Root + 'Banda X' + PathDelim + 'Primeiro Álbum' + PathDelim + '01 - Faixa Um.mp3'),
+        'ensaio de desfazer não moveu arquivo');
+
+      { Undo for real — verify original restored and empty subfolders removed }
+      Op := Service.UndoChanges(ManifestPath);
+      try
+        Check(Op.Items[0].State = 'restored', 'desfazer restaurou item 0');
+        Check(FileExists(Root + 'BandaX - 01 - Faixa Um.mp3'), 'arquivo original restaurado');
+        Check(FileDigest(Root + 'BandaX - 01 - Faixa Um.mp3') = OrigHash, 'bytes originais exatos após desfazer');
+        Check(not DirectoryExists(Root + 'Banda X' + PathDelim + 'Primeiro Álbum'),
+          'subpasta vazia removida após desfazer');
+        Check(not DirectoryExists(Root + 'Banda X'), 'pasta artista vazia removida após desfazer');
+      finally
+        Op.Free;
+      end;
+
+      { Infer folder artists }
+      Err := '';
+      Service.Tracks[0].Artist := 'Artista Consenso';
+      Service.Tracks[1].Artist := 'Artista Consenso';
+      Service.Tracks[2].Artist := 'Artista Consenso';
+      Service.Tracks[0].SuggestedArtist := '';
+      Service.Tracks[0].ManuallyEdited := False;
+      Service.Tracks[0].Selected := True;
+      Check(Service.InferFolderArtists('', True) = 1, 'inferiu artista por consenso em todas as pastas');
+      Check(Service.Tracks[0].SuggestedArtist = 'Artista Consenso', 'artista inferido corretamente');
+    finally
+      Service.Free;
+    end;
+
+    WriteLn(Checks, ' verificações de serviço e organização passaram.');
+  finally
+    CleanDir(Root);
+    RemoveDir(Root);
+  end;
+end.

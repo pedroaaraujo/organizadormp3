@@ -1,234 +1,497 @@
 unit TagWriter;
+
 {$mode objfpc}{$H+}
+
 interface
-uses Classes, SysUtils, LibraryCore, FileSafety;
+
+uses
+  Classes, SysUtils, LibraryCore, FileSafety;
+
 type
-  TTagField = (tfTitle,tfArtist,tfAlbum,tfTrack,tfDisc,tfYear,tfCover);
+  TTagField = (tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover);
   TTagFields = set of TTagField;
-const AllTagFields: TTagFields = [tfTitle,tfArtist,tfAlbum,tfTrack,tfDisc,tfYear,tfCover];
+
+const
+  AllTagFields: TTagFields = [tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover];
+
 procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
   Fields: TTagFields; Stop: TStopCheck = nil);
 function AudioStart(const Path: string): Int64;
 function ReadFrontCover(const Path: string): RawByteString;
+
 implementation
-uses CoverValidation;
-function SizeValue(const S: RawByteString; P: Integer; Sync: Boolean): LongWord;
-var I: Integer;
+
+uses
+  CoverValidation;
+
+function SizeValue(const S: RawByteString; P: Integer; SynchSafe: Boolean): LongWord;
+var
+  I: Integer;
 begin
   Result := 0;
-  for I := P to P+3 do begin
-    if Sync then begin
-      if Ord(S[I])>127 then raise Exception.Create('Tamanho ID3 inválido.');
+  for I := P to P + 3 do
+  begin
+    if SynchSafe then
+    begin
+      if Ord(S[I]) > 127 then
+        raise Exception.Create('Tamanho ID3 inválido.');
       Result := (Result shl 7) or Ord(S[I]);
-    end else Result := (Result shl 8) or Ord(S[I]);
+    end
+    else
+      Result := (Result shl 8) or Ord(S[I]);
   end;
 end;
-function EncSize(Size: LongWord; Sync: Boolean): RawByteString;
-var I, Bits: Integer; Mask: LongWord;
+
+function EncSize(Size: LongWord; SynchSafe: Boolean): RawByteString;
+var
+  I, Bits: Integer;
+  Mask: LongWord;
 begin
-  SetLength(Result,4); if Sync then begin Bits := 7; Mask := 127; end else begin Bits := 8; Mask := 255; end;
-  for I := 4 downto 1 do begin Result[I] := Chr(Size and Mask); Size := Size shr Bits; end;
+  Result := '';
+  SetLength(Result, 4);
+  if SynchSafe then
+  begin
+    Bits := 7;
+    Mask := 127;
+  end
+  else
+  begin
+    Bits := 8;
+    Mask := 255;
+  end;
+  for I := 4 downto 1 do
+  begin
+    Result[I] := Chr(Size and Mask);
+    Size := Size shr Bits;
+  end;
 end;
-procedure ReadLayout(F: TStream; out Version: Integer; out Data: RawByteString; out Offset: Int64);
-var H: RawByteString; Size: LongWord;
+
+procedure ReadLayout(Stream: TStream; out Version: Integer; out Data: RawByteString; out Offset: Int64);
+var
+  Header: RawByteString;
+  Size: LongWord;
 begin
-  Version := 4; Data := ''; Offset := 0; F.Position := 0;
-  if F.Size<10 then raise Exception.Create('Arquivo curto demais para MP3.');
-  SetLength(H,10); F.ReadBuffer(H[1],10);
-  if Copy(H,1,3)<>'ID3' then Exit;
-  Version := Ord(H[4]);
-  if not (Version in [3,4]) or (H[5]<>#0) or (H[6]<>#0) then
+  Version := 4;
+  Data := '';
+  Header := '';
+  Offset := 0;
+  Stream.Position := 0;
+  if Stream.Size < 10 then
+    raise Exception.Create('Arquivo curto demais para MP3.');
+
+  SetLength(Header, 10);
+  Stream.ReadBuffer(Header[1], 10);
+  if Copy(Header, 1, 3) <> 'ID3' then
+    Exit;
+
+  Version := Ord(Header[4]);
+  if not (Version in [3, 4]) or (Header[5] <> #0) or (Header[6] <> #0) then
     raise Exception.Create('Gravação aceita apenas ID3v2.3/2.4 sem extensões, rodapé ou dessincronização.');
-  Size := SizeValue(H,7,True);
-  if (Size>32*1024*1024) or (Int64(Size)>F.Size-10) then raise Exception.Create('Tag ID3 truncada ou muito grande.');
-  SetLength(Data,Size); if Size>0 then F.ReadBuffer(Data[1],Size); Offset := 10+Int64(Size);
+
+  Size := SizeValue(Header, 7, True);
+  if (Size > 32 * 1024 * 1024) or (Int64(Size) > Stream.Size - 10) then
+    raise Exception.Create('Tag ID3 truncada ou muito grande.');
+
+  SetLength(Data, Size);
+  if Size > 0 then
+    Stream.ReadBuffer(Data[1], Size);
+  Offset := 10 + Int64(Size);
 end;
+
 function MPEGFrameLength(const Header: RawByteString): Integer;
-const Rate1: array[0..14] of Integer = (0,32,40,48,56,64,80,96,112,128,160,192,224,256,320);
-      Rate2: array[0..14] of Integer = (0,8,16,24,32,40,48,56,64,80,96,112,128,144,160);
-      Sample: array[0..2] of Integer = (44100,48000,32000);
-var V, B, S, Padding, Rate: Integer;
+const
+  Rate1: array[0..14] of Integer = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320);
+  Rate2: array[0..14] of Integer = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160);
+  Sample: array[0..2] of Integer = (44100, 48000, 32000);
+var
+  V, B, S, Padding, Rate: Integer;
 begin
-  Result := 0; if Length(Header)<>4 then Exit;
-  if (Ord(Header[1])<>255) or ((Ord(Header[2]) and $E0)<>$E0) then Exit;
+  Result := 0;
+  if Length(Header) <> 4 then
+    Exit;
+  if (Ord(Header[1]) <> 255) or ((Ord(Header[2]) and $E0) <> $E0) then
+    Exit;
+
   V := (Ord(Header[2]) shr 3) and 3;
-  if (V=1) or (((Ord(Header[2]) shr 1) and 3)<>1) then Exit;
-  B := Ord(Header[3]) shr 4; S := (Ord(Header[3]) shr 2) and 3;
-  if (B=0) or (B=15) or (S=3) then Exit;
-  Padding := (Ord(Header[3]) shr 1) and 1; Rate := Sample[S];
-  if V=3 then Result := 144000*Rate1[B] div Rate+Padding
-  else begin if V=2 then Rate := Rate div 2 else Rate := Rate div 4; Result := 72000*Rate2[B] div Rate+Padding; end;
-end;
-procedure RequireMPEG(F: TStream; Offset: Int64);
-var Header: RawByteString; I, FrameLength: Integer;
-begin
-  SetLength(Header,4);
-  for I := 1 to 2 do begin
-    if Offset+4>F.Size then raise Exception.Create('Não foram encontrados quadros MP3 completos.');
-    F.Position := Offset; F.ReadBuffer(Header[1],4); FrameLength := MPEGFrameLength(Header);
-    if (FrameLength=0) or (Offset+FrameLength>F.Size) then raise Exception.Create('Áudio MP3 não reconhecido; arquivo preservado.');
-    Inc(Offset,FrameLength);
+  if (V = 1) or (((Ord(Header[2]) shr 1) and 3) <> 1) then
+    Exit;
+
+  B := Ord(Header[3]) shr 4;
+  S := (Ord(Header[3]) shr 2) and 3;
+  if (B = 0) or (B = 15) or (S = 3) then
+    Exit;
+
+  Padding := (Ord(Header[3]) shr 1) and 1;
+  Rate := Sample[S];
+  if V = 3 then
+    Result := 144000 * Rate1[B] div Rate + Padding
+  else
+  begin
+    if V = 2 then
+      Rate := Rate div 2
+    else
+      Rate := Rate div 4;
+    Result := 72000 * Rate2[B] div Rate + Padding;
   end;
 end;
+
+procedure RequireMPEG(Stream: TStream; Offset: Int64);
+var
+  Header: RawByteString;
+  I, FrameLength: Integer;
+begin
+  Header := '';
+  SetLength(Header, 4);
+  for I := 1 to 2 do
+  begin
+    if Offset + 4 > Stream.Size then
+      raise Exception.Create('Não foram encontrados quadros MP3 completos.');
+    Stream.Position := Offset;
+    Stream.ReadBuffer(Header[1], 4);
+    FrameLength := MPEGFrameLength(Header);
+    if (FrameLength = 0) or (Offset + FrameLength > Stream.Size) then
+      raise Exception.Create('Áudio MP3 não reconhecido; arquivo preservado.');
+    Inc(Offset, FrameLength);
+  end;
+end;
+
 function AudioStart(const Path: string): Int64;
-var F: TFileStream; Version: Integer; Data: RawByteString;
+var
+  Stream: TFileStream;
+  Version: Integer;
+  Data: RawByteString;
 begin
-  F := TFileStream.Create(Path,fmOpenRead or fmShareDenyWrite);
-  try ReadLayout(F,Version,Data,Result); RequireMPEG(F,Result); finally F.Free; end;
+  Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
+  try
+    ReadLayout(Stream, Version, Data, Result);
+    RequireMPEG(Stream, Result);
+  finally
+    Stream.Free;
+  end;
 end;
-function TextFrame(const ID, Text: string; Version: Integer): RawByteString;
-var Payload: RawByteString; U: UnicodeString; I, P, Number, Total: Integer; First, Last: string;
+
+function TextFrame(const FrameID, Text: string; Version: Integer): RawByteString;
+var
+  Payload: RawByteString;
+  U: UnicodeString;
+  I, P, Number, Total: Integer;
+  First, Last: string;
 begin
-  if Length(Text)>65536 then raise Exception.Create('Campo de texto muito longo.');
-  for I := 1 to Length(Text) do if Ord(Text[I])<32 then raise Exception.Create('Tags não podem conter caracteres de controle.');
-  if (ID='TRCK') or (ID='TPOS') then begin
-    P := Pos('/',Text); First := Text; Last := '';
-    if P>0 then begin First := Copy(Text,1,P-1); Last := Copy(Text,P+1,MaxInt); end;
-    if not TryStrToInt(First,Number) or (Number<1) then raise Exception.Create('Faixa/disco deve ser um número positivo ou número/total.');
-    for I := 1 to Length(Text) do if not (Text[I] in ['0'..'9','/']) then raise Exception.Create('Faixa/disco contém caracteres inválidos.');
-    if (P>0) and (not TryStrToInt(Last,Total) or (Total<Number)) then raise Exception.Create('Total de faixas/discos inválido.');
+  if Length(Text) > 65536 then
+    raise Exception.Create('Campo de texto muito longo.');
+  for I := 1 to Length(Text) do
+    if Ord(Text[I]) < 32 then
+      raise Exception.Create('Tags não podem conter caracteres de controle.');
+
+  if (FrameID = 'TRCK') or (FrameID = 'TPOS') then
+  begin
+    P := Pos('/', Text);
+    First := Text;
+    Last := '';
+    if P > 0 then
+    begin
+      First := Copy(Text, 1, P - 1);
+      Last := Copy(Text, P + 1, MaxInt);
+    end;
+    if not TryStrToInt(First, Number) or (Number < 1) then
+      raise Exception.Create('Faixa/disco deve ser um número positivo ou número/total.');
+    for I := 1 to Length(Text) do
+      if not (Text[I] in ['0'..'9', '/']) then
+        raise Exception.Create('Faixa/disco contém caracteres inválidos.');
+    if (P > 0) and (not TryStrToInt(Last, Total) or (Total < Number)) then
+      raise Exception.Create('Total de faixas/discos inválido.');
   end;
-  if (ID='TYER') or (ID='TDRC') then begin
-    if (Length(Text)<>4) or not TryStrToInt(Text,Number) or (Number<1) then raise Exception.Create('Informe o novo ano com quatro dígitos.');
-    for I := 1 to 4 do if not (Text[I] in ['0'..'9']) then raise Exception.Create('Ano inválido.');
+
+  if (FrameID = 'TYER') or (FrameID = 'TDRC') then
+  begin
+    if (Length(Text) <> 4) or not TryStrToInt(Text, Number) or (Number < 1) then
+      raise Exception.Create('Informe o novo ano com quatro dígitos.');
+    for I := 1 to 4 do
+      if not (Text[I] in ['0'..'9']) then
+        raise Exception.Create('Ano inválido.');
   end;
+
   U := UTF8Decode(Text);
-  if UTF8Encode(U)<>Text then raise Exception.Create('Texto de tag não está em UTF-8 válido.');
-  if Version=4 then Payload := #3+Text
-  else begin
+  if UTF8Encode(U) <> Text then
+    raise Exception.Create('Texto de tag não está em UTF-8 válido.');
+
+  if Version = 4 then
+    Payload := #3 + Text
+  else
+  begin
     Payload := #1#$FF#$FE;
-    for I := 1 to Length(U) do Payload := Payload+Chr(Ord(U[I]) and 255)+Chr(Ord(U[I]) shr 8);
+    for I := 1 to Length(U) do
+      Payload := Payload + Chr(Ord(U[I]) and 255) + Chr(Ord(U[I]) shr 8);
   end;
-  Result := ID+EncSize(Length(Payload),Version=4)+#0#0+Payload;
+
+  Result := FrameID + EncSize(Length(Payload), Version = 4) + #0#0 + Payload;
 end;
+
 function PictureType(const Payload: RawByteString; out DescriptionStart: Integer): Integer;
-var P: Integer;
+var
+  P: Integer;
 begin
-  Result := -1; DescriptionStart := 0;
-  if (Length(Payload)<4) or not (Ord(Payload[1]) in [0,1,2,3]) then Exit;
-  P := 2; while (P<=Length(Payload)) and (Payload[P]<>#0) do Inc(P);
-  if P+1>Length(Payload) then Exit;
-  Result := Ord(Payload[P+1]); DescriptionStart := P+2;
+  Result := -1;
+  DescriptionStart := 0;
+  if (Length(Payload) < 4) or not (Ord(Payload[1]) in [0, 1, 2, 3]) then
+    Exit;
+  P := 2;
+  while (P <= Length(Payload)) and (Payload[P] <> #0) do
+    Inc(P);
+  if P + 1 > Length(Payload) then
+    Exit;
+  Result := Ord(Payload[P + 1]);
+  DescriptionStart := P + 2;
 end;
+
 function PictureData(const Payload: RawByteString): RawByteString;
-var P, Kind, Step: Integer;
+var
+  P, Kind, Step: Integer;
 begin
-  Result := ''; Kind := PictureType(Payload,P); if Kind<>3 then Exit;
-  if Ord(Payload[1]) in [1,2] then Step := 2 else Step := 1;
-  while P<=Length(Payload) do begin
-    if (Payload[P]=#0) and ((Step=1) or ((P<Length(Payload)) and (Payload[P+1]=#0))) then
-      Exit(Copy(Payload,P+Step,MaxInt));
-    Inc(P,Step);
+  Result := '';
+  Kind := PictureType(Payload, P);
+  if Kind <> 3 then
+    Exit;
+  if Ord(Payload[1]) in [1, 2] then
+    Step := 2
+  else
+    Step := 1;
+  while P <= Length(Payload) do
+  begin
+    if (Payload[P] = #0) and ((Step = 1) or ((P < Length(Payload)) and (Payload[P + 1] = #0))) then
+      Exit(Copy(Payload, P + Step, MaxInt));
+    Inc(P, Step);
   end;
 end;
+
 function ReadFrontCover(const Path: string): RawByteString;
-var F: TFileStream; Version, P: Integer; Data: RawByteString; Offset: Int64; Size: LongWord;
+var
+  Stream: TFileStream;
+  Version, P: Integer;
+  Data: RawByteString;
+  Offset: Int64;
+  Size: LongWord;
 begin
-  Result := ''; F := TFileStream.Create(Path,fmOpenRead or fmShareDenyWrite);
+  Result := '';
+  Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(F,Version,Data,Offset); P := 1;
-    while P+9<=Length(Data) do begin
-      if Data[P]=#0 then Break;
-      Size := SizeValue(Data,P+4,Version=4);
-      if (Size=0) or (Size>LongWord(Length(Data)-P-9)) then raise Exception.Create('Quadro de capa truncado.');
-      if (Copy(Data,P,4)='APIC') and (Data[P+8]=#0) and (Data[P+9]=#0) then begin
-        Result := PictureData(Copy(Data,P+10,Size)); if Result<>'' then Exit;
+    ReadLayout(Stream, Version, Data, Offset);
+    P := 1;
+    while P + 9 <= Length(Data) do
+    begin
+      if Data[P] = #0 then
+        Break;
+      Size := SizeValue(Data, P + 4, Version = 4);
+      if (Size = 0) or (Size > LongWord(Length(Data) - P - 9)) then
+        raise Exception.Create('Quadro de capa truncado.');
+      if (Copy(Data, P, 4) = 'APIC') and (Data[P + 8] = #0) and (Data[P + 9] = #0) then
+      begin
+        Result := PictureData(Copy(Data, P + 10, Size));
+        if Result <> '' then
+          Exit;
       end;
-      Inc(P,10+Size);
+      Inc(P, 10 + Size);
     end;
-  finally F.Free; end;
+  finally
+    Stream.Free;
+  end;
 end;
-procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack; Fields: TTagFields; Stop: TStopCheck);
-var Input: TFileStream; Data, Frames, ID, Header: RawByteString; Current: TTrack;
-    Offset: Int64; Version, P, J, N, DescriptionStart, Kind: Integer; Size: LongWord; Changed: TTagFields; Drop: Boolean; Payload: RawByteString;
-    Buffer: array[0..65535] of Byte;
-  function Replaced(const FrameID: string): Boolean;
+
+procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
+  Fields: TTagFields; Stop: TStopCheck);
+var
+  Input: TFileStream;
+  Data, Frames, FrameID, Header, Payload: RawByteString;
+  Current: TTrack;
+  Offset: Int64;
+  Version, P, J, N, DescriptionStart, Kind: Integer;
+  Size: LongWord;
+  Changed: TTagFields;
+  Drop: Boolean;
+  Buffer: array[0..65535] of Byte;
+
+  function Replaced(const ID: string): Boolean;
   begin
-    Result := ((FrameID='TIT2') and (tfTitle in Changed)) or ((FrameID='TPE1') and (tfArtist in Changed)) or
-      ((FrameID='TALB') and (tfAlbum in Changed)) or ((FrameID='TRCK') and (tfTrack in Changed)) or
-      ((FrameID='TPOS') and (tfDisc in Changed)) or (((FrameID='TYER') or (FrameID='TDRC')) and (tfYear in Changed));
+    Result := ((ID = 'TIT2') and (tfTitle in Changed)) or
+              ((ID = 'TPE1') and (tfArtist in Changed)) or
+              ((ID = 'TALB') and (tfAlbum in Changed)) or
+              ((ID = 'TRCK') and (tfTrack in Changed)) or
+              ((ID = 'TPOS') and (tfDisc in Changed)) or
+              (((ID = 'TYER') or (ID = 'TDRC')) and (tfYear in Changed));
   end;
-  procedure Add(Field: TTagField; const FrameID, Value: string);
-  begin if Field in Changed then Frames := Frames+TextFrame(FrameID,Value,Version); end;
+
+  procedure AddFrame(Field: TTagField; const ID, Value: string);
+  begin
+    if Field in Changed then
+      Frames := Frames + TextFrame(ID, Value, Version);
+  end;
+
   procedure PromoteLegacy;
-  var Legacy, Comment, Content: RawByteString; U: UnicodeString; K, CommentLength: Integer;
-    procedure Preserve(Field: TTagField; const FrameID, Value: string);
-    begin if not (Field in Changed) and (Value<>'') then Frames := Frames+TextFrame(FrameID,Value,Version); end;
-  begin
-    if Offset<>0 then Exit;
-    Preserve(tfTitle,'TIT2',Current.Title); Preserve(tfArtist,'TPE1',Current.Artist);
-    Preserve(tfAlbum,'TALB',Current.Album); Preserve(tfTrack,'TRCK',Current.TrackNumber);
-    Preserve(tfYear,'TDRC',Current.Year);
-    if Input.Size<128 then Exit;
-    Input.Position := Input.Size-128; SetLength(Legacy,128); Input.ReadBuffer(Legacy[1],128);
-    if Copy(Legacy,1,3)<>'TAG' then Exit;
-    CommentLength := 30; if (Legacy[126]=#0) and (Legacy[127]<>#0) then CommentLength := 28;
-    Comment := Copy(Legacy,98,CommentLength); K := Pos(#0,Comment); if K>0 then SetLength(Comment,K-1);
-    Comment := Trim(Comment); U := '';
-    for K := 1 to Length(Comment) do U := U+WideChar(Ord(Comment[K]));
-    if U<>'' then begin
-      Content := #3+'eng'+#0+UTF8Encode(U);
-      Frames := Frames+'COMM'+EncSize(Length(Content),True)+#0#0+Content;
+  var
+    Legacy, Comment, Content: RawByteString;
+    U: UnicodeString;
+    K, CommentLength: Integer;
+
+    procedure Preserve(Field: TTagField; const ID, Value: string);
+    begin
+      if not (Field in Changed) and (Value <> '') then
+        Frames := Frames + TextFrame(ID, Value, Version);
     end;
-    if Ord(Legacy[128])<>255 then Frames := Frames+TextFrame('TCON',IntToStr(Ord(Legacy[128])),Version);
+
+  begin
+    if Offset <> 0 then
+      Exit;
+    Preserve(tfTitle, 'TIT2', Current.Title);
+    Preserve(tfArtist, 'TPE1', Current.Artist);
+    Preserve(tfAlbum, 'TALB', Current.Album);
+    Preserve(tfTrack, 'TRCK', Current.TrackNumber);
+    Preserve(tfYear, 'TDRC', Current.Year);
+    if Input.Size < 128 then
+      Exit;
+
+    Legacy := '';
+    Input.Position := Input.Size - 128;
+    SetLength(Legacy, 128);
+    Input.ReadBuffer(Legacy[1], 128);
+    if Copy(Legacy, 1, 3) <> 'TAG' then
+      Exit;
+
+    CommentLength := 30;
+    if (Legacy[126] = #0) and (Legacy[127] <> #0) then
+      CommentLength := 28;
+    Comment := Copy(Legacy, 98, CommentLength);
+    K := Pos(#0, Comment);
+    if K > 0 then
+      SetLength(Comment, K - 1);
+    Comment := Trim(Comment);
+    U := '';
+    for K := 1 to Length(Comment) do
+      U := U + WideChar(Ord(Comment[K]));
+    if U <> '' then
+    begin
+      Content := #3 + 'eng' + #0 + UTF8Encode(U);
+      Frames := Frames + 'COMM' + EncSize(Length(Content), True) + #0#0 + Content;
+    end;
+    if Ord(Legacy[128]) <> 255 then
+      Frames := Frames + TextFrame('TCON', IntToStr(Ord(Legacy[128])), Version);
   end;
+
 begin
-  CheckStop(Stop); Current := Default(TTrack); Current.Path := Source; ReadTags(Current); Changed := [];
-  if (tfTitle in Fields) and (Proposal.SuggestedTitle<>'') and (Proposal.SuggestedTitle<>Current.Title) then Include(Changed,tfTitle);
-  if (tfArtist in Fields) and (Proposal.SuggestedArtist<>'') and (Proposal.SuggestedArtist<>Current.Artist) then Include(Changed,tfArtist);
-  if (tfAlbum in Fields) and (Proposal.SuggestedAlbum<>'') and (Proposal.SuggestedAlbum<>Current.Album) then Include(Changed,tfAlbum);
-  if (tfTrack in Fields) and (Proposal.SuggestedTrack<>'') and (Proposal.SuggestedTrack<>Current.TrackNumber) then Include(Changed,tfTrack);
-  if (tfDisc in Fields) and (Proposal.SuggestedDisc<>'') and (Proposal.SuggestedDisc<>Current.DiscNumber) then Include(Changed,tfDisc);
-  if (tfYear in Fields) and (Proposal.SuggestedYear<>'') and (Proposal.SuggestedYear<>Current.Year) then Include(Changed,tfYear);
-  if (tfCover in Fields) and (Proposal.ProposedCoverData<>'') then begin
-    if (Copy(Proposal.ProposedCoverData,1,2)<>#$FF#$D8) or not ValidCoverThumbnail(Proposal.ProposedCoverData,600) then
+  Buffer[0] := 0;
+  CheckStop(Stop);
+  Current := Default(TTrack);
+  Current.Path := Source;
+  ReadTags(Current);
+
+  Changed := [];
+  if (tfTitle in Fields) and (Proposal.SuggestedTitle <> '') and (Proposal.SuggestedTitle <> Current.Title) then
+    Include(Changed, tfTitle);
+  if (tfArtist in Fields) and (Proposal.SuggestedArtist <> '') and (Proposal.SuggestedArtist <> Current.Artist) then
+    Include(Changed, tfArtist);
+  if (tfAlbum in Fields) and (Proposal.SuggestedAlbum <> '') and (Proposal.SuggestedAlbum <> Current.Album) then
+    Include(Changed, tfAlbum);
+  if (tfTrack in Fields) and (Proposal.SuggestedTrack <> '') and (Proposal.SuggestedTrack <> Current.TrackNumber) then
+    Include(Changed, tfTrack);
+  if (tfDisc in Fields) and (Proposal.SuggestedDisc <> '') and (Proposal.SuggestedDisc <> Current.DiscNumber) then
+    Include(Changed, tfDisc);
+  if (tfYear in Fields) and (Proposal.SuggestedYear <> '') and (Proposal.SuggestedYear <> Current.Year) then
+    Include(Changed, tfYear);
+  if (tfCover in Fields) and (Proposal.ProposedCoverData <> '') then
+  begin
+    if (Copy(Proposal.ProposedCoverData, 1, 2) <> #$FF#$D8) or
+       not ValidCoverThumbnail(Proposal.ProposedCoverData, 600) then
       raise Exception.Create('A capa proposta precisa ser um JPEG padronizado de até 600 pixels.');
-    Include(Changed,tfCover);
+    Include(Changed, tfCover);
   end;
-  Input := TFileStream.Create(Source,fmOpenRead or fmShareDenyWrite);
+
+  Input := TFileStream.Create(Source, fmOpenRead or fmShareDenyWrite);
   try
-    ReadLayout(Input,Version,Data,Offset); RequireMPEG(Input,Offset); P := 1; Frames := '';
-    while P<=Length(Data) do begin
+    ReadLayout(Input, Version, Data, Offset);
+    RequireMPEG(Input, Offset);
+    P := 1;
+    Frames := '';
+    while P <= Length(Data) do
+    begin
       CheckStop(Stop);
-      if Data[P]=#0 then begin
-        for J := P to Length(Data) do if Data[J]<>#0 then raise Exception.Create('Padding ID3 inválido.');
+      if Data[P] = #0 then
+      begin
+        for J := P to Length(Data) do
+          if Data[J] <> #0 then
+            raise Exception.Create('Padding ID3 inválido.');
         Break;
       end;
-      if P+9>Length(Data) then raise Exception.Create('Cabeçalho de quadro ID3 truncado.');
-      ID := Copy(Data,P,4);
-      for J := 1 to 4 do if not (ID[J] in ['A'..'Z','0'..'9']) then raise Exception.Create('Identificador de quadro inválido.');
-      Size := SizeValue(Data,P+4,Version=4);
-      if (Size=0) or (Size>LongWord(Length(Data)-P-9)) then raise Exception.Create('Quadro ID3 truncado.');
-      if (Data[P+8]<>#0) or (Data[P+9]<>#0) then raise Exception.Create('Quadro ID3 com flags especiais: gravação bloqueada.');
-      if (ID='SEEK') or (ID='ASPI') or (ID='MLLT') or (ID='RBUF') or (ID='SIGN') or
-        (ID='ENCR') or (ID='AENC') or (ID='GRID') then raise Exception.Create('Quadro ID3 dependente de estrutura: '+ID);
-      Drop := Replaced(ID);
-      if (ID='APIC') and (tfCover in Changed) then begin
-        Kind := PictureType(Copy(Data,P+10,Size),DescriptionStart);
-        if Kind<0 then raise Exception.Create('Quadro de capa existente inválido; substituição bloqueada.');
-        Drop := Kind=3;
+      if P + 9 > Length(Data) then
+        raise Exception.Create('Cabeçalho de quadro ID3 truncado.');
+
+      FrameID := Copy(Data, P, 4);
+      for J := 1 to 4 do
+        if not (FrameID[J] in ['A'..'Z', '0'..'9']) then
+          raise Exception.Create('Identificador de quadro inválido.');
+
+      Size := SizeValue(Data, P + 4, Version = 4);
+      if (Size = 0) or (Size > LongWord(Length(Data) - P - 9)) then
+        raise Exception.Create('Quadro ID3 truncado.');
+      if (Data[P + 8] <> #0) or (Data[P + 9] <> #0) then
+        raise Exception.Create('Quadro ID3 com flags especiais: gravação bloqueada.');
+      if (FrameID = 'SEEK') or (FrameID = 'ASPI') or (FrameID = 'MLLT') or
+         (FrameID = 'RBUF') or (FrameID = 'SIGN') or (FrameID = 'ENCR') or
+         (FrameID = 'AENC') or (FrameID = 'GRID') then
+        raise Exception.Create('Quadro ID3 dependente de estrutura: ' + FrameID);
+
+      Drop := Replaced(FrameID);
+      if (FrameID = 'APIC') and (tfCover in Changed) then
+      begin
+        Kind := PictureType(Copy(Data, P + 10, Size), DescriptionStart);
+        if Kind < 0 then
+          raise Exception.Create('Quadro de capa existente inválido; substituição bloqueada.');
+        Drop := Kind = 3;
       end;
-      if not Drop then Frames := Frames+Copy(Data,P,10+Size);
-      Inc(P,10+Size);
+      if not Drop then
+        Frames := Frames + Copy(Data, P, 10 + Size);
+      Inc(P, 10 + Size);
     end;
-    if Changed=[] then Input.Position := 0
-    else begin
-      Add(tfTitle,'TIT2',Proposal.SuggestedTitle); Add(tfArtist,'TPE1',Proposal.SuggestedArtist);
-      Add(tfAlbum,'TALB',Proposal.SuggestedAlbum); Add(tfTrack,'TRCK',Proposal.SuggestedTrack);
-      Add(tfDisc,'TPOS',Proposal.SuggestedDisc);
-      if Version=3 then Add(tfYear,'TYER',Proposal.SuggestedYear) else Add(tfYear,'TDRC',Proposal.SuggestedYear);
+
+    if Changed = [] then
+      Input.Position := 0
+    else
+    begin
+      AddFrame(tfTitle, 'TIT2', Proposal.SuggestedTitle);
+      AddFrame(tfArtist, 'TPE1', Proposal.SuggestedArtist);
+      AddFrame(tfAlbum, 'TALB', Proposal.SuggestedAlbum);
+      AddFrame(tfTrack, 'TRCK', Proposal.SuggestedTrack);
+      AddFrame(tfDisc, 'TPOS', Proposal.SuggestedDisc);
+      if Version = 3 then
+        AddFrame(tfYear, 'TYER', Proposal.SuggestedYear)
+      else
+        AddFrame(tfYear, 'TDRC', Proposal.SuggestedYear);
+
       PromoteLegacy;
-      if tfCover in Changed then begin
-        Payload := #0+'image/jpeg'+#0#3+'Front cover'+#0+Proposal.ProposedCoverData;
-        Frames := 'APIC'+EncSize(Length(Payload),Version=4)+#0#0+Payload+Frames;
+
+      if tfCover in Changed then
+      begin
+        Payload := #0 + 'image/jpeg' + #0#3 + 'Front cover' + #0 + Proposal.ProposedCoverData;
+        Frames := 'APIC' + EncSize(Length(Payload), Version = 4) + #0#0 + Payload + Frames;
       end;
-      Frames := Frames+StringOfChar(#0,1024);
-      if Length(Frames)>32*1024*1024 then raise Exception.Create('Tag resultante muito grande.');
-      Header := 'ID3'+Chr(Version)+#0#0+EncSize(Length(Frames),True);
-      Output.WriteBuffer(Header[1],Length(Header)); Output.WriteBuffer(Frames[1],Length(Frames));
+
+      Frames := Frames + StringOfChar(#0, 1024);
+      if Length(Frames) > 32 * 1024 * 1024 then
+        raise Exception.Create('Tag resultante muito grande.');
+
+      Header := 'ID3' + Chr(Version) + #0#0 + EncSize(Length(Frames), True);
+      Output.WriteBuffer(Header[1], Length(Header));
+      Output.WriteBuffer(Frames[1], Length(Frames));
       Input.Position := Offset;
     end;
-    repeat CheckStop(Stop); N := Input.Read(Buffer,SizeOf(Buffer)); if N>0 then Output.WriteBuffer(Buffer,N); until N=0;
-  finally Input.Free; end;
+
+    repeat
+      CheckStop(Stop);
+      N := Input.Read(Buffer, SizeOf(Buffer));
+      if N > 0 then
+        Output.WriteBuffer(Buffer, N);
+    until N = 0;
+  finally
+    Input.Free;
+  end;
 end;
+
 end.

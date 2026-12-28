@@ -1,162 +1,505 @@
 unit OperationForm;
+
 {$mode objfpc}{$H+}
+
 interface
-uses Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls,
-  LibraryCore, LibraryOperations, TagWriter;
+
+uses
+  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Grids, Graphics,
+  LibraryCore, LibraryOperations, LibraryService, TagWriter;
+
 type
   TOperationForm = class(TForm)
+    pnlOptions: TPanel;
+    lblFields: TLabel;
+    chkTitle: TCheckBox;
+    chkArtist: TCheckBox;
+    chkAlbum: TCheckBox;
+    chkTrack: TCheckBox;
+    chkDisc: TCheckBox;
+    chkYear: TCheckBox;
+    chkCover: TCheckBox;
+    chkRename: TCheckBox;
+    chkOrganizeFolders: TCheckBox;
+    chkVerifyID3: TCheckBox;
+    btnRehearse: TButton;
+    pnlSummaryBar: TPanel;
+    lblSummary: TLabel;
+    pcResults: TPageControl;
+    tsSummary: TTabSheet;
+    gridItems: TStringGrid;
+    tsDetails: TTabSheet;
+    memDetails: TMemo;
+    pnlBottom: TPanel;
+    lblStatus: TLabel;
+    pbProgress: TProgressBar;
+    btnRun: TButton;
+    btnCancel: TButton;
+    tmrPoll: TTimer;
+    procedure OptionChanged(Sender: TObject);
+    procedure btnRehearseClick(Sender: TObject);
+    procedure btnRunClick(Sender: TObject);
+    procedure btnCancelClick(Sender: TObject);
+    procedure tmrPollTimer(Sender: TObject);
+    procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    procedure gridItemsPrepareCanvas(Sender: TObject; aCol, aRow: Integer; aState: TGridDrawState);
   private
     FTracks: TTracks;
-    FRoot, FTemplate: string;
+    FRoot: string;
+    FManifest: string;
+    FTemplate: string;
+    FFolderTemplate: string;
     FUndo: Boolean;
-    FOptions: TPanel;
-    FFields: array[TTagField] of TCheckBox;
-    FRename: TCheckBox;
-    FText: TMemo;
-    FRun, FCancel: TButton;
-    FStatus: TLabel;
-    FTimer: TTimer;
     FOperation: TLibraryOperation;
     FJob: TOperationJob;
-    procedure BuildUI;
+    procedure SetupGridHeaders;
     function SelectedFields: TTagFields;
-    procedure Preview(Sender: TObject);
-    procedure ExecuteOperation(Sender: TObject);
-    procedure CancelOperation(Sender: TObject);
-    procedure Poll(Sender: TObject);
-    procedure Closing(Sender: TObject; var CanClose: Boolean);
+    procedure RunRehearsal;
+    procedure RefreshUndoRehearsal;
+    procedure PopulateOperationGrid;
   public
-    constructor CreateApply(AOwner: TComponent; const Tracks: TTracks; const Root, Template: string);
+    constructor CreateApply(AOwner: TComponent; const Tracks: TTracks;
+      const Root, Template: string;
+      const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
     constructor CreateUndo(AOwner: TComponent; const Manifest: string);
     destructor Destroy; override;
     function HistoryPath: string;
     procedure UpdateTracks(var Tracks: TTracks);
   end;
+
 implementation
-uses FileSafety;
-constructor TOperationForm.CreateApply(AOwner: TComponent; const Tracks: TTracks; const Root, Template: string);
+
+{$R *.lfm}
+
+uses
+  FileSafety;
+
+procedure TOperationForm.SetupGridHeaders;
 begin
-  inherited CreateNew(AOwner,1); FTracks := Copy(Tracks,0,Length(Tracks)); FRoot := Root; FTemplate := Template;
-  BuildUI; Preview(nil);
+  gridItems.ColCount := 5;
+  gridItems.Cells[0, 0] := 'Status';
+  gridItems.Cells[1, 0] := 'Origem';
+  gridItems.Cells[2, 0] := 'Destino';
+  gridItems.Cells[3, 0] := 'Ações';
+  gridItems.Cells[4, 0] := 'Observação / Motivo';
+  gridItems.ColWidths[0] := 125;
+  gridItems.ColWidths[1] := 260;
+  gridItems.ColWidths[2] := 290;
+  gridItems.ColWidths[3] := 150;
+  gridItems.ColWidths[4] := 210;
 end;
+
+constructor TOperationForm.CreateApply(AOwner: TComponent; const Tracks: TTracks;
+  const Root, Template: string;
+  const FolderTemplate: string = ''; OrganizeFolders: Boolean = False);
+begin
+  inherited Create(AOwner);
+  FTracks := Copy(Tracks, 0, Length(Tracks));
+  FRoot := Root;
+  FTemplate := Template;
+  FFolderTemplate := Trim(FolderTemplate);
+  FUndo := False;
+
+  Caption := 'Ensaio e aplicação — revisão final';
+  SetupGridHeaders;
+
+  chkOrganizeFolders.Enabled := FFolderTemplate <> '';
+  chkOrganizeFolders.Checked := OrganizeFolders and (FFolderTemplate <> '');
+  if FFolderTemplate <> '' then
+    chkOrganizeFolders.Caption := 'Organizar em subpastas (' + FFolderTemplate + ')'
+  else
+    chkOrganizeFolders.Caption := 'Organizar em subpastas (modelo não configurado)';
+
+  RunRehearsal;
+end;
+
 constructor TOperationForm.CreateUndo(AOwner: TComponent; const Manifest: string);
 begin
-  inherited CreateNew(AOwner,1); FUndo := True; FOperation := TLibraryOperation.Load(Manifest); BuildUI;
-  Caption := 'Desfazer alterações'; FOptions.Visible := False;
-  FText.Lines.Text := 'Revise a operação abaixo. O desfazer verifica os arquivos atuais e não sobrescreve alterações posteriores.'+LineEnding+FOperation.Summary;
-  FRun.Caption := 'Restaurar originais';
+  inherited Create(AOwner);
+  FUndo := True;
+  FManifest := ExpandFileName(Manifest);
+  Caption := 'Ensaio e desfazer alterações';
+  pnlOptions.Visible := False;
+  btnRun.Caption := 'Restaurar originais';
+  SetupGridHeaders;
+  RefreshUndoRehearsal;
 end;
-procedure TOperationForm.BuildUI;
-var BottomPanel: TPanel; Field: TTagField;
-const Names: array[TTagField] of string = ('Título','Artista','Álbum','Faixa','Disco','Ano','Capa frontal');
-begin
-  Caption := 'Aplicar alterações — revisão final'; Width := 1050; Height := 720; Position := poScreenCenter;
-  Constraints.MinWidth := 950; Constraints.MinHeight := 550; OnCloseQuery := @Closing;
-  FOptions := TPanel.Create(Self); FOptions.Parent := Self; FOptions.Align := alTop; FOptions.Height := 90;
-  for Field := Low(TTagField) to High(TTagField) do begin
-    FFields[Field] := TCheckBox.Create(Self); FFields[Field].Parent := FOptions;
-    FFields[Field].SetBounds(12+Ord(Field)*130,10,130,26); FFields[Field].Caption := Names[Field];
-    FFields[Field].Checked := True; FFields[Field].OnChange := @Preview;
-  end;
-  FRename := TCheckBox.Create(Self); FRename.Parent := FOptions; FRename.SetBounds(12,48,800,26);
-  FRename.Caption := 'Renomear arquivos conforme o modelo revisado'; FRename.Checked := True; FRename.OnChange := @Preview;
-  BottomPanel := TPanel.Create(Self); BottomPanel.Parent := Self; BottomPanel.Align := alBottom; BottomPanel.Height := 95;
-  FStatus := TLabel.Create(Self); FStatus.Parent := BottomPanel; FStatus.SetBounds(12,8,1000,34);
-  FStatus.AutoSize := False; FStatus.WordWrap := True;
-  FStatus.Caption := 'Campos vazios serão preservados. Uma nova capa marcada substituirá apenas a capa frontal; demais imagens serão mantidas.';
-  FRun := TButton.Create(Self); FRun.Parent := BottomPanel; FRun.SetBounds(12,50,310,32);
-  FRun.Caption := 'Aplicar com cópias de segurança'; FRun.OnClick := @ExecuteOperation;
-  FCancel := TButton.Create(Self); FCancel.Parent := BottomPanel; FCancel.SetBounds(334,50,180,32);
-  FCancel.Caption := 'Fechar'; FCancel.OnClick := @CancelOperation;
-  FText := TMemo.Create(Self); FText.Parent := Self; FText.Align := alClient; FText.ReadOnly := True; FText.ScrollBars := ssAutoBoth;
-  FTimer := TTimer.Create(Self); FTimer.Enabled := False; FTimer.Interval := 150; FTimer.OnTimer := @Poll;
-end;
+
 destructor TOperationForm.Destroy;
 begin
-  if Assigned(FTimer) then FTimer.Enabled := False;
-  if Assigned(FJob) then begin FJob.Terminate; FJob.WaitFor; FJob.Free; end;
-  FOperation.Free; inherited Destroy;
-end;
-function TOperationForm.SelectedFields: TTagFields;
-var Field: TTagField;
-begin Result := []; for Field := Low(TTagField) to High(TTagField) do if FFields[Field].Checked then Include(Result,Field); end;
-procedure TOperationForm.Preview(Sender: TObject);
-var I, Count: Integer; T: TTrack; PreviewText: string; Fields: TTagFields;
-  procedure ShowField(Field: TTagField; const Name, Before, After: string);
+  if Assigned(tmrPoll) then
+    tmrPoll.Enabled := False;
+  if Assigned(FJob) then
   begin
-    if (Field in Fields) and (After<>'') and (Before<>After) then PreviewText := PreviewText+'  '+Name+': '+Before+' → '+After+LineEnding;
+    FJob.Terminate;
+    FJob.WaitFor;
+    FreeAndNil(FJob);
   end;
-begin
-  if not Assigned(FText) or FUndo then Exit;
-  PreviewText := 'Somente os arquivos selecionados serão processados. O original completo ficará no histórico da biblioteca.'+LineEnding+
-    'Itens não suportados ou alterados desde a análise serão bloqueados individualmente.'+LineEnding+LineEnding;
-  Fields := SelectedFields; Count := 0;
-  for I := 0 to High(FTracks) do if FTracks[I].Selected then begin
-    Inc(Count); T := FTracks[I]; PreviewText := PreviewText+T.Path+LineEnding;
-    if FRename.Checked then PreviewText := PreviewText+'  Destino: '+ExtractFilePath(T.Path)+T.SuggestedName+LineEnding;
-    ShowField(tfTitle,'Título',T.Title,T.SuggestedTitle); ShowField(tfArtist,'Artista',T.Artist,T.SuggestedArtist);
-    ShowField(tfAlbum,'Álbum',T.Album,T.SuggestedAlbum); ShowField(tfTrack,'Faixa',T.TrackNumber,T.SuggestedTrack);
-    ShowField(tfDisc,'Disco',T.DiscNumber,T.SuggestedDisc); ShowField(tfYear,'Ano',T.Year,T.SuggestedYear);
-    if (tfCover in Fields) and (T.ProposedCoverData<>'') then
-      PreviewText := PreviewText+'  Capa frontal: '+T.CoverDescription+' | '+T.CoverSource+LineEnding;
-    if T.Note<>'' then PreviewText := PreviewText+'  Leitura: '+T.Note+LineEnding;
-    PreviewText := PreviewText+LineEnding;
-  end;
-  FText.Lines.Text := IntToStr(Count)+' arquivos selecionados'+LineEnding+PreviewText;
-  FRun.Enabled := (Count>0) and ((Fields<>[]) or FRename.Checked);
+  FOperation.Free;
+  inherited Destroy;
 end;
-procedure TOperationForm.ExecuteOperation(Sender: TObject);
+
+function TOperationForm.SelectedFields: TTagFields;
 begin
-  if Assigned(FJob) then Exit;
+  Result := [];
+  if chkTitle.Checked then Include(Result, tfTitle);
+  if chkArtist.Checked then Include(Result, tfArtist);
+  if chkAlbum.Checked then Include(Result, tfAlbum);
+  if chkTrack.Checked then Include(Result, tfTrack);
+  if chkDisc.Checked then Include(Result, tfDisc);
+  if chkYear.Checked then Include(Result, tfYear);
+  if chkCover.Checked then Include(Result, tfCover);
+end;
+
+procedure TOperationForm.OptionChanged(Sender: TObject);
+begin
+  if FUndo or not Assigned(gridItems) then
+    Exit;
+  RunRehearsal;
+end;
+
+procedure TOperationForm.btnRehearseClick(Sender: TObject);
+begin
+  RunRehearsal;
+end;
+
+procedure TOperationForm.RunRehearsal;
+var
+  Service: TLibraryService;
+  Report: TRehearsalReport;
+  Fields: TTagFields;
+  I: Integer;
+  ActionsText: string;
+begin
+  if FUndo then
+    Exit;
+
+  Fields := SelectedFields;
+  if (Fields = []) and not chkRename.Checked and not chkOrganizeFolders.Checked then
+  begin
+    lblSummary.Caption := 'Selecione ao menos um campo de tag, renomeação ou organização em pastas.';
+    gridItems.RowCount := 2;
+    gridItems.Rows[1].Clear;
+    memDetails.Clear;
+    btnRun.Enabled := False;
+    Exit;
+  end;
+
+  Service := TLibraryService.Create('');
   try
-    if not FUndo then FOperation := TLibraryOperation.CreatePlan(FTracks,FRoot,FTemplate,SelectedFields,FRename.Checked);
-    FJob := TOperationJob.Create(FOperation,FUndo); FJob.Start; FTimer.Enabled := True;
-    FOptions.Enabled := False; FRun.Enabled := False; FCancel.Caption := 'Cancelar';
-    FStatus.Caption := 'Processando…';
-  except on E: Exception do FStatus.Caption := E.Message; end;
+    Service.Tracks := Copy(FTracks, 0, Length(FTracks));
+    Service.Preferences.Root := FRoot;
+    Service.Preferences.NameTemplate := FTemplate;
+    Service.Preferences.FolderTemplate := FFolderTemplate;
+    Service.Preferences.OrganizeFolders := chkOrganizeFolders.Checked;
+
+    try
+      Report := Service.RehearseApply(
+        Fields,
+        chkRename.Checked,
+        chkOrganizeFolders.Checked,
+        chkVerifyID3.Checked,
+        FTemplate,
+        FFolderTemplate
+      );
+    except
+      on E: Exception do
+      begin
+        lblSummary.Caption := 'Erro no ensaio: ' + E.Message;
+        memDetails.Lines.Text := E.Message;
+        btnRun.Enabled := False;
+        Exit;
+      end;
+    end;
+
+    lblSummary.Caption := Format(
+      'ENSAIO (sem alterar o disco): %d selecionado(s) | %d pronto(s) | %d sem mudança | %d bloqueado(s) | %d pasta(s) a criar',
+      [Report.TotalSelected, Report.ReadyCount, Report.UnchangedCount,
+       Report.BlockedCount, Length(Report.DirectoriesToCreate)]
+    );
+
+    if Length(Report.Items) = 0 then
+    begin
+      gridItems.RowCount := 2;
+      gridItems.Rows[1].Clear;
+    end
+    else
+    begin
+      gridItems.RowCount := Length(Report.Items) + 1;
+      for I := 0 to High(Report.Items) do
+      begin
+        gridItems.Cells[0, I + 1] := RehearsalStatusText(Report.Items[I].Status);
+        gridItems.Cells[1, I + 1] := ExtractFileName(Report.Items[I].SourcePath);
+        if Report.Items[I].TargetPath <> Report.Items[I].SourcePath then
+          gridItems.Cells[2, I + 1] := Report.Items[I].TargetPath
+        else
+          gridItems.Cells[2, I + 1] := '(mesmo caminho)';
+
+        ActionsText := '';
+        if Report.Items[I].WillWriteTags then ActionsText := ActionsText + 'Tags ';
+        if Report.Items[I].WillUpdateCover then ActionsText := ActionsText + 'Capa ';
+        if Report.Items[I].WillRename then ActionsText := ActionsText + 'Nome ';
+        if Report.Items[I].WillMoveFolder then ActionsText := ActionsText + 'Pasta';
+        if ActionsText = '' then ActionsText := 'Nenhuma';
+        gridItems.Cells[3, I + 1] := Trim(ActionsText);
+        gridItems.Cells[4, I + 1] := Report.Items[I].Reason;
+      end;
+    end;
+
+    memDetails.Lines.Text := FormatRehearsalReport(Report);
+    btnRun.Enabled := (Report.TotalSelected > 0) and (Report.BlockedCount = 0) and
+                      ((Fields <> []) or chkRename.Checked or chkOrganizeFolders.Checked);
+    if Report.BlockedCount > 0 then
+      lblStatus.Caption := Format('Há %d arquivo(s) bloqueado(s). Corrija ou desmarque-os antes de aplicar.', [Report.BlockedCount])
+    else
+      lblStatus.Caption := 'Ensaio aprovado. Nenhum arquivo foi modificado ainda. Clique em "Aplicar com cópias de segurança" para gravar.';
+  finally
+    Service.Free;
+  end;
 end;
-procedure TOperationForm.CancelOperation(Sender: TObject);
+
+procedure TOperationForm.RefreshUndoRehearsal;
+var
+  Service: TLibraryService;
+  Report: TUndoRehearsalReport;
+  I: Integer;
 begin
-  if Assigned(FJob) then begin FJob.Terminate; FStatus.Caption := 'Cancelando após concluir a transição atual…'; end
-  else ModalResult := mrClose;
+  Service := TLibraryService.Create('');
+  try
+    try
+      Report := Service.RehearseUndo(FManifest);
+    except
+      on E: Exception do
+      begin
+        lblSummary.Caption := 'Erro ao inspecionar histórico: ' + E.Message;
+        memDetails.Lines.Text := E.Message;
+        btnRun.Enabled := False;
+        Exit;
+      end;
+    end;
+
+    lblSummary.Caption := Format(
+      'ENSAIO DE DESFAZER (sem alterar o disco): %d restaurável(is) | %d já restaurado(s) | %d bloqueado(s)',
+      [Report.RestorableCount, Report.AlreadyRestoredCount, Report.BlockedCount]
+    );
+
+    if Length(Report.Items) = 0 then
+    begin
+      gridItems.RowCount := 2;
+      gridItems.Rows[1].Clear;
+    end
+    else
+    begin
+      gridItems.RowCount := Length(Report.Items) + 1;
+      for I := 0 to High(Report.Items) do
+      begin
+        gridItems.Cells[0, I + 1] := Report.Items[I].Action;
+        gridItems.Cells[1, I + 1] := ExtractFileName(Report.Items[I].TargetPath);
+        gridItems.Cells[2, I + 1] := Report.Items[I].SourcePath;
+        gridItems.Cells[3, I + 1] := Report.Items[I].CurrentState;
+        gridItems.Cells[4, I + 1] := Report.Items[I].Reason;
+      end;
+    end;
+
+    memDetails.Lines.Text := FormatUndoRehearsalReport(Report);
+    btnRun.Enabled := (Report.RestorableCount > 0) or (Report.AlreadyRestoredCount > 0);
+    if Report.BlockedCount > 0 then
+      lblStatus.Caption := 'Alguns itens estão bloqueados (alteração posterior ou backup inválido) e serão preservados.'
+    else
+      lblStatus.Caption := 'Histórico íntegro. Clique em "Restaurar originais" para desfazer esta operação.';
+  finally
+    Service.Free;
+  end;
 end;
-procedure TOperationForm.Closing(Sender: TObject; var CanClose: Boolean);
+
+procedure TOperationForm.PopulateOperationGrid;
+var
+  I: Integer;
+  StateLabel: string;
+begin
+  if not Assigned(FOperation) then
+    Exit;
+
+  if Length(FOperation.Items) = 0 then
+  begin
+    gridItems.RowCount := 2;
+    gridItems.Rows[1].Clear;
+    Exit;
+  end;
+
+  gridItems.RowCount := Length(FOperation.Items) + 1;
+  for I := 0 to High(FOperation.Items) do
+  begin
+    case FOperation.Items[I].State of
+      'pending': StateLabel := 'Pendente';
+      'prepared': StateLabel := 'Preparado';
+      'applied': StateLabel := 'Aplicado';
+      'restored': StateLabel := 'Restaurado';
+      'unchanged': StateLabel := 'Sem mudança';
+      'cancelled': StateLabel := 'Cancelado';
+      'restore_failed': StateLabel := 'Restauração bloqueada';
+    else
+      StateLabel := 'Falhou';
+    end;
+    gridItems.Cells[0, I + 1] := StateLabel;
+    gridItems.Cells[1, I + 1] := ExtractFileName(FOperation.Items[I].Source);
+    gridItems.Cells[2, I + 1] := FOperation.Items[I].Target;
+    gridItems.Cells[3, I + 1] := FOperation.Items[I].State;
+    gridItems.Cells[4, I + 1] := FOperation.Items[I].ErrorText;
+  end;
+end;
+
+procedure TOperationForm.btnRunClick(Sender: TObject);
+begin
+  if Assigned(FJob) then
+    Exit;
+  try
+    if not FUndo then
+    begin
+      FreeAndNil(FOperation);
+      FOperation := TLibraryOperation.CreatePlan(
+        FTracks, FRoot, FTemplate, SelectedFields,
+        chkRename.Checked, FFolderTemplate, chkOrganizeFolders.Checked
+      );
+    end
+    else if not Assigned(FOperation) then
+      FOperation := TLibraryOperation.Load(FManifest);
+    pbProgress.Min := 0;
+    pbProgress.Max := Length(FOperation.Items);
+    pbProgress.Position := 0;
+    FJob := TOperationJob.Create(FOperation, FUndo);
+    FJob.Start;
+    tmrPoll.Enabled := True;
+    pnlOptions.Enabled := False;
+    btnRun.Enabled := False;
+    btnCancel.Caption := 'Cancelar';
+    lblStatus.Caption := 'Processando com backup integral…';
+  except
+    on E: Exception do
+      lblStatus.Caption := E.Message;
+  end;
+end;
+
+procedure TOperationForm.btnCancelClick(Sender: TObject);
+begin
+  if Assigned(FJob) then
+  begin
+    FJob.Terminate;
+    lblStatus.Caption := 'Cancelando após concluir a transição atual…';
+  end
+  else
+    ModalResult := mrClose;
+end;
+
+procedure TOperationForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   CanClose := not Assigned(FJob);
-  if not CanClose then CancelOperation(nil);
+  if not CanClose then
+    btnCancelClick(nil);
 end;
-procedure TOperationForm.Poll(Sender: TObject);
-var Err: string; WasCancelled: Boolean;
+
+procedure TOperationForm.tmrPollTimer(Sender: TObject);
+var
+  Err: string;
+  WasCancelled: Boolean;
 begin
-  if not Assigned(FJob) then Exit;
-  if not FJob.Done then begin FStatus.Caption := Format('%d de %d arquivos processados',[FOperation.Progress,Length(FOperation.Items)]); Exit; end;
-  FTimer.Enabled := False; FJob.WaitFor; Err := FJob.ErrorText; WasCancelled := FJob.Cancelled; FreeAndNil(FJob);
-  FText.Lines.Text := FOperation.Summary; FCancel.Caption := 'Fechar';
-  FStatus.Caption := 'Operação encerrada. Confira o resultado de cada arquivo. As cópias de segurança foram mantidas.';
-  if WasCancelled then FStatus.Caption := 'Operação cancelada. Os itens já concluídos constam no histórico.';
-  if Err<>'' then FStatus.Caption := 'Operação interrompida: '+Err;
+  if not Assigned(FJob) then
+    Exit;
+  if not FJob.Done then
+  begin
+    pbProgress.Position := FOperation.Progress;
+    lblStatus.Caption := Format('%d de %d arquivo(s) processado(s)…',
+      [FOperation.Progress, Length(FOperation.Items)]);
+    Exit;
+  end;
+
+  tmrPoll.Enabled := False;
+  FJob.WaitFor;
+  Err := FJob.ErrorText;
+  WasCancelled := FJob.Cancelled;
+  FreeAndNil(FJob);
+
+  pbProgress.Position := pbProgress.Max;
+  PopulateOperationGrid;
+  memDetails.Lines.Text := FOperation.Summary;
+  btnCancel.Caption := 'Fechar';
+  lblSummary.Caption := 'Operação concluída — confira o resultado de cada arquivo abaixo.';
+  lblStatus.Caption := 'As cópias de segurança originais foram mantidas no histórico da biblioteca.';
+  if WasCancelled then
+    lblStatus.Caption := 'Operação cancelada. Os itens já concluídos constam no histórico.';
+  if Err <> '' then
+    lblStatus.Caption := 'Operação interrompida: ' + Err;
 end;
+
+procedure TOperationForm.gridItemsPrepareCanvas(Sender: TObject; aCol, aRow: Integer; aState: TGridDrawState);
+var
+  StatusText: string;
+begin
+  if (aRow = 0) or (gdSelected in aState) then
+    Exit;
+  StatusText := LowerCase(gridItems.Cells[0, aRow]);
+  if (Pos('bloqueado', StatusText) > 0) or (Pos('falhou', StatusText) > 0) then
+    gridItems.Canvas.Brush.Color := $00E8E8FF
+  else if (Pos('pronto', StatusText) > 0) or (Pos('aplicado', StatusText) > 0) or
+          (Pos('restaurado', StatusText) > 0) or (Pos('restaurar', StatusText) > 0) then
+    gridItems.Canvas.Brush.Color := $00E8F8E8
+  else if (aRow mod 2) = 0 then
+    gridItems.Canvas.Brush.Color := $00F7F7F7;
+end;
+
 function TOperationForm.HistoryPath: string;
-begin Result := ''; if Assigned(FOperation) then Result := FOperation.Manifest; end;
-procedure TOperationForm.UpdateTracks(var Tracks: TTracks);
-var I,J: Integer; Item: TOperationItem; T: TTrack;
 begin
-  if not Assigned(FOperation) or Assigned(FJob) then Exit;
-  for I := 0 to High(FOperation.Items) do begin
+  Result := FManifest;
+  if Assigned(FOperation) and (FOperation.Manifest <> '') then
+    Result := FOperation.Manifest;
+end;
+
+procedure TOperationForm.UpdateTracks(var Tracks: TTracks);
+var
+  I, J: Integer;
+  Item: TOperationItem;
+  T: TTrack;
+begin
+  if not Assigned(FOperation) or Assigned(FJob) then
+    Exit;
+  for I := 0 to High(FOperation.Items) do
+  begin
     Item := FOperation.Items[I];
-    if (Item.State<>'applied') and (Item.State<>'restored') then Continue;
-    for J := 0 to High(Tracks) do if (Tracks[J].Path=Item.Source) or (Tracks[J].Path=Item.Target) then begin
-      T := Default(TTrack); if Item.State='applied' then T.Path := Item.Target else T.Path := Item.Source;
-      try
-        ReadTags(T); T.SourceHash := FileDigest(T.Path); Suggest(T); T.Selected := False;
-        if Item.State='applied' then begin
-          T.RecordingID := Tracks[J].RecordingID; T.ReleaseID := Tracks[J].ReleaseID;
-          T.SuggestedCoverURL := Tracks[J].SuggestedCoverURL;
+    if (Item.State <> 'applied') and (Item.State <> 'restored') then
+      Continue;
+    for J := 0 to High(Tracks) do
+    begin
+      if (ExpandFileName(Tracks[J].Path) = Item.Source) or
+         (ExpandFileName(Tracks[J].Path) = Item.Target) then
+      begin
+        T := Default(TTrack);
+        if Item.State = 'applied' then
+          T.Path := Item.Target
+        else
+          T.Path := Item.Source;
+        try
+          ReadTags(T);
+          T.SourceHash := FileDigest(T.Path);
+          Suggest(T);
+          T.Selected := False;
+          if Item.State = 'applied' then
+          begin
+            T.RecordingID := Tracks[J].RecordingID;
+            T.ReleaseID := Tracks[J].ReleaseID;
+            T.SuggestedCoverURL := Tracks[J].SuggestedCoverURL;
+          end;
+          Tracks[J] := T;
+        except
+          on E: Exception do
+          begin
+            Tracks[J].SourceHash := '';
+            Tracks[J].Note := 'Analise novamente: ' + E.Message;
+          end;
         end;
-        Tracks[J] := T;
-      except on E: Exception do begin Tracks[J].SourceHash := ''; Tracks[J].Note := 'Analise novamente: '+E.Message; end; end;
-      Break;
+        Break;
+      end;
     end;
   end;
 end;
+
 end.

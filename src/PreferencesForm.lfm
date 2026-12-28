@@ -1,0 +1,382 @@
+object PreferencesForm: TPreferencesForm
+  Left = 340
+  Height = 560
+  Top = 180
+  Width = 720
+  BorderStyle = bsDialog
+  Caption = 'Preferências e Servidor MCP'
+  ClientHeight = 560
+  ClientWidth = 720
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  object pcPrefs: TPageControl
+    Left = 12
+    Height = 480
+    Top = 12
+    Width = 696
+    ActivePage = tsGeneral
+    Align = alClient
+    BorderSpacing.Around = 12
+    TabIndex = 0
+    TabOrder = 0
+    object tsGeneral: TTabSheet
+      Caption = 'Geral e Modelos'
+      ClientHeight = 446
+      ClientWidth = 688
+      object lblNameTemplate: TLabel
+        Left = 18
+        Height = 20
+        Top = 18
+        Width = 650
+        Caption = 'Modelo padrão de nome de arquivo (sem extensão .mp3):'
+      end
+      object cbNameTemplate: TComboBox
+        Left = 18
+        Height = 30
+        Top = 42
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        ItemHeight = 0
+        Items.Strings = (
+          '{artista} - {titulo}'
+          '{faixa:02} - {titulo}'
+          '{artista} - {faixa:02} - {titulo}'
+          '{album} - {faixa:02} - {titulo}'
+          '{album} - {titulo}'
+          '{titulo}'
+        )
+        TabOrder = 0
+        Text = '{artista} - {titulo}'
+      end
+      object lblNameHint: TLabel
+        Left = 18
+        Height = 20
+        Top = 76
+        Width = 650
+        Caption = 'Campos aceitos: {artista}, {titulo}, {album}, {faixa}, {faixa:02}. {titulo} é obrigatório.'
+        Font.Color = clGrayText
+        ParentFont = False
+      end
+      object chkOrganizeFolders: TCheckBox
+        Left = 18
+        Height = 24
+        Top = 122
+        Width = 420
+        Caption = 'Organizar arquivos em subpastas por padrão'
+        TabOrder = 1
+      end
+      object lblFolderTemplate: TLabel
+        Left = 18
+        Height = 20
+        Top = 156
+        Width = 650
+        Caption = 'Modelo de subpasta (relativo à pasta raiz da biblioteca):'
+      end
+      object cbFolderTemplate: TComboBox
+        Left = 18
+        Height = 30
+        Top = 180
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        ItemHeight = 0
+        Items.Strings = (
+          '{artista}/{album}'
+          '{artista}/{ano} - {album}'
+          '{artista}'
+          '{album}'
+        )
+        TabOrder = 2
+        Text = '{artista}/{album}'
+      end
+      object lblFolderHint: TLabel
+        Left = 18
+        Height = 20
+        Top = 214
+        Width = 650
+        Caption = 'Campos aceitos: {artista}, {album}, {ano}, {disco}. Use "/" para separar níveis.'
+        Font.Color = clGrayText
+        ParentFont = False
+      end
+      object lblSessionInfo: TLabel
+        Left = 18
+        Height = 20
+        Top = 270
+        Width = 650
+        Caption = 'Arquivo local de sessão (propostas e preferências):'
+      end
+      object edtSessionPath: TEdit
+        Left = 18
+        Height = 28
+        Top = 294
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        ReadOnly = True
+        TabOrder = 3
+      end
+      object lblPrivacy: TLabel
+        Left = 18
+        Height = 60
+        Top = 344
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = False
+        Caption = 'Todas as edições ficam apenas na sessão local até você confirmar em "Revisar e aplicar". Nenhum MP3 é alterado durante a análise ou o ensaio.'
+        Font.Color = clGrayText
+        ParentFont = False
+        WordWrap = True
+      end
+    end
+    object tsOnline: TTabSheet
+      Caption = 'Serviços Online'
+      ClientHeight = 446
+      ClientWidth = 688
+      object lblContact: TLabel
+        Left = 18
+        Height = 20
+        Top = 18
+        Width = 650
+        Caption = 'Contato da aplicação (e-mail ou URL HTTPS — exigido pelo MusicBrainz):'
+      end
+      object edtContact: TEdit
+        Left = 18
+        Height = 28
+        Top = 42
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        TabOrder = 0
+      end
+      object lblAcoustID: TLabel
+        Left = 18
+        Height = 20
+        Top = 92
+        Width = 650
+        Caption = 'Chave de aplicação AcoustID (opcional, para identificar músicas pelo áudio):'
+      end
+      object edtAcoustIDKey: TEdit
+        Left = 18
+        Height = 28
+        Top = 116
+        Width = 520
+        Anchors = [akTop, akLeft, akRight]
+        PasswordChar = '*'
+        TabOrder = 1
+      end
+      object chkShowKey: TCheckBox
+        Left = 548
+        Height = 24
+        Top = 118
+        Width = 120
+        Anchors = [akTop, akRight]
+        Caption = 'Mostrar chave'
+        TabOrder = 2
+        OnChange = chkShowKeyChange
+      end
+      object lblFPCalc: TLabel
+        Left = 18
+        Height = 20
+        Top = 166
+        Width = 650
+        Caption = 'Executável fpcalc (deixe em branco para procurar no PATH do sistema):'
+      end
+      object edtFPCalcPath: TEdit
+        Left = 18
+        Height = 28
+        Top = 190
+        Width = 530
+        Anchors = [akTop, akLeft, akRight]
+        TabOrder = 3
+      end
+      object btnBrowseFPCalc: TButton
+        Left = 558
+        Height = 30
+        Top = 189
+        Width = 110
+        Anchors = [akTop, akRight]
+        Caption = 'Procurar…'
+        TabOrder = 4
+        OnClick = btnBrowseFPCalcClick
+      end
+      object lblRetry: TLabel
+        Left = 18
+        Height = 20
+        Top = 244
+        Width = 650
+        Caption = 'Novas tentativas quando o serviço estiver ocupado (HTTP 429 / 503):'
+      end
+      object cbRetry: TComboBox
+        Left = 18
+        Height = 30
+        Top = 268
+        Width = 220
+        ItemHeight = 0
+        Items.Strings = (
+          'Nenhuma'
+          'Uma tentativa'
+          'Duas tentativas'
+        )
+        Style = csDropDownList
+        TabOrder = 5
+      end
+      object lblOnlineNote: TLabel
+        Left = 18
+        Height = 68
+        Top = 324
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = False
+        Caption = 'A busca online envia apenas artista, título e contato ao MusicBrainz. A identificação pelo áudio envia impressão digital e duração ao AcoustID, nunca o arquivo MP3. A chave AcoustID é salva localmente no arquivo de sessão.'
+        Font.Color = clGrayText
+        ParentFont = False
+        WordWrap = True
+      end
+    end
+    object tsNetwork: TTabSheet
+      Caption = 'Rede / Proxy'
+      ClientHeight = 446
+      ClientWidth = 688
+      object lblProxyHost: TLabel
+        Left = 18
+        Height = 20
+        Top = 18
+        Width = 650
+        Caption = 'Servidor proxy HTTP (opcional, sem http:// e sem autenticação):'
+      end
+      object edtProxyHost: TEdit
+        Left = 18
+        Height = 28
+        Top = 42
+        Width = 500
+        Anchors = [akTop, akLeft, akRight]
+        TabOrder = 0
+      end
+      object lblProxyPort: TLabel
+        Left = 18
+        Height = 20
+        Top = 92
+        Width = 220
+        Caption = 'Porta do proxy (1 a 65535):'
+      end
+      object edtProxyPort: TEdit
+        Left = 18
+        Height = 28
+        Top = 116
+        Width = 140
+        TabOrder = 1
+        Text = '8080'
+      end
+      object lblProxyNote: TLabel
+        Left = 18
+        Height = 60
+        Top = 170
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = False
+        Caption = 'O túnel HTTPS CONNECT valida o certificado TLS do servidor de destino (MusicBrainz, Cover Art Archive e AcoustID).'
+        Font.Color = clGrayText
+        ParentFont = False
+        WordWrap = True
+      end
+    end
+    object tsMCP: TTabSheet
+      Caption = 'Servidor MCP'
+      ClientHeight = 446
+      ClientWidth = 688
+      object lblMcpIntro: TLabel
+        Left = 18
+        Height = 44
+        Top = 14
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = False
+        Caption = 'Use o executável headless (sem interface gráfica) como servidor MCP via stdio JSON-RPC 2.0 para organizar bibliotecas, buscar capas/metadados e executar ensaios (dry-run) por IA.'
+        WordWrap = True
+      end
+      object lblMcpBin: TLabel
+        Left = 18
+        Height = 20
+        Top = 66
+        Width = 650
+        Caption = 'Executável MCP detectado:'
+      end
+      object edtMcpPath: TEdit
+        Left = 18
+        Height = 28
+        Top = 88
+        Width = 650
+        Anchors = [akTop, akLeft, akRight]
+        ReadOnly = True
+        TabOrder = 0
+      end
+      object lblMcpJson: TLabel
+        Left = 18
+        Height = 20
+        Top = 132
+        Width = 650
+        Caption = 'Configuração JSON pronta para clientes MCP (Claude, Cursor, Antigravity, etc.):'
+      end
+      object memMcpConfig: TMemo
+        Left = 18
+        Height = 220
+        Top = 156
+        Width = 650
+        Anchors = [akTop, akLeft, akRight, akBottom]
+        Font.Name = 'monospace'
+        ParentFont = False
+        ReadOnly = True
+        ScrollBars = ssAutoBoth
+        TabOrder = 1
+      end
+      object btnCopyMcp: TButton
+        Left = 18
+        Height = 34
+        Top = 390
+        Width = 240
+        Anchors = [akLeft, akBottom]
+        Caption = 'Copiar configuração MCP'
+        TabOrder = 2
+        OnClick = btnCopyMcpClick
+      end
+      object lblMcpCopied: TLabel
+        Left = 272
+        Height = 20
+        Top = 397
+        Width = 390
+        Anchors = [akLeft, akRight, akBottom]
+        Caption = ''
+        Font.Color = clGreen
+        ParentFont = False
+      end
+    end
+  end
+  object pnlButtons: TPanel
+    Left = 0
+    Height = 56
+    Top = 504
+    Width = 720
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 1
+    object btnSave: TButton
+      Left = 424
+      Height = 34
+      Top = 11
+      Width = 140
+      Anchors = [akTop, akRight]
+      Caption = 'Salvar'
+      Default = True
+      TabOrder = 0
+      OnClick = btnSaveClick
+    end
+    object btnCancel: TButton
+      Left = 576
+      Height = 34
+      Top = 11
+      Width = 130
+      Anchors = [akTop, akRight]
+      Cancel = True
+      Caption = 'Cancelar'
+      ModalResult = 2
+      TabOrder = 1
+    end
+  end
+end

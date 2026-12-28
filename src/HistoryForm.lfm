@@ -1,0 +1,99 @@
+object HistoryForm: THistoryForm
+  Left = 320
+  Height = 520
+  Top = 180
+  Width = 860
+  Caption = 'Histórico de operações e restauração'
+  ClientHeight = 520
+  ClientWidth = 860
+  Constraints.MinHeight = 380
+  Constraints.MinWidth = 680
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  object pnlTop: TPanel
+    Left = 0
+    Height = 62
+    Top = 0
+    Width = 860
+    Align = alTop
+    BevelOuter = bvNone
+    TabOrder = 0
+    object lblTitle: TLabel
+      Left = 16
+      Height = 22
+      Top = 10
+      Width = 828
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'Históricos encontrados nesta biblioteca'
+      Font.Height = -15
+      Font.Style = [fsBold]
+      ParentFont = False
+    end
+    object lblRoot: TLabel
+      Left = 16
+      Height = 20
+      Top = 34
+      Width = 828
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'Pasta: —'
+    end
+  end
+  object gridHistory: TStringGrid
+    Left = 16
+    Height = 384
+    Top = 66
+    Width = 828
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 4
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 4
+    ColCount = 6
+    FixedCols = 0
+    Options = [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goColSizing, goRowSelect]
+    RowCount = 2
+    TabOrder = 1
+    OnDblClick = gridHistoryDblClick
+    OnSelectCell = gridHistorySelectCell
+  end
+  object pnlBottom: TPanel
+    Left = 0
+    Height = 66
+    Top = 454
+    Width = 860
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 2
+    object btnOpenSelected: TButton
+      Left = 16
+      Height = 36
+      Top = 15
+      Width = 280
+      Caption = 'Revisar e desfazer selecionado…'
+      Default = True
+      Enabled = False
+      TabOrder = 0
+      OnClick = btnOpenSelectedClick
+    end
+    object btnBrowse: TButton
+      Left = 308
+      Height = 36
+      Top = 15
+      Width = 240
+      Caption = 'Abrir outro operation.json…'
+      TabOrder = 1
+      OnClick = btnBrowseClick
+    end
+    object btnClose: TButton
+      Left = 714
+      Height = 36
+      Top = 15
+      Width = 130
+      Anchors = [akTop, akRight]
+      Cancel = True
+      Caption = 'Fechar'
+      ModalResult = 2
+      TabOrder = 2
+    end
+  end
+end

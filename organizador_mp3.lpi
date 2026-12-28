@@ -29,6 +29,66 @@
         <Filename Value="organizador_mp3.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="src/MainForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="LibraryForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/CatalogForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="CatalogForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/OperationForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="OperationForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/PreferencesForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="PreferencesForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/AlbumReviewForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="AlbumReviewForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/CoverPreviewForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="CoverPreviewForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/AudioIdentifyForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="AudioIdentifyForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/HistoryForm.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="HistoryForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/LibraryService.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

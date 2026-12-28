@@ -1,0 +1,77 @@
+object CoverPreviewForm: TCoverPreviewForm
+  Left = 360
+  Height = 640
+  Top = 160
+  Width = 620
+  BorderIcons = [biSystemMenu]
+  Caption = 'Revisar capa proposta'
+  ClientHeight = 640
+  ClientWidth = 620
+  Constraints.MinHeight = 460
+  Constraints.MinWidth = 480
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  object pnlImage: TPanel
+    Left = 12
+    Height = 524
+    Top = 12
+    Width = 596
+    Align = alClient
+    BorderSpacing.Around = 12
+    BevelOuter = bvLowered
+    Color = clWhite
+    ParentBackground = False
+    ParentColor = False
+    TabOrder = 0
+    object imgPreview: TImage
+      Left = 8
+      Height = 508
+      Top = 8
+      Width = 580
+      Align = alClient
+      BorderSpacing.Around = 7
+      Center = True
+      Proportional = True
+      Stretch = True
+    end
+  end
+  object pnlBottom: TPanel
+    Left = 0
+    Height = 92
+    Top = 548
+    Width = 620
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 1
+    object lblInfo: TLabel
+      Left = 14
+      Height = 28
+      Top = 8
+      Width = 592
+      Anchors = [akTop, akLeft, akRight]
+      AutoSize = False
+      Caption = 'Capa padronizada em JPEG (lado máximo 600 px).'
+      WordWrap = True
+    end
+    object btnAccept: TButton
+      Left = 14
+      Height = 34
+      Top = 44
+      Width = 220
+      Caption = 'Usar esta capa na proposta'
+      Default = True
+      ModalResult = 1
+      TabOrder = 0
+    end
+    object btnCancel: TButton
+      Left = 246
+      Height = 34
+      Top = 44
+      Width = 140
+      Cancel = True
+      Caption = 'Cancelar'
+      ModalResult = 2
+      TabOrder = 1
+    end
+  end
+end

@@ -1,0 +1,61 @@
+object AudioIdentifyForm: TAudioIdentifyForm
+  Left = 400
+  Height = 230
+  Top = 280
+  Width = 600
+  BorderStyle = bsDialog
+  Caption = 'Identificar pelo áudio (AcoustID)'
+  ClientHeight = 230
+  ClientWidth = 600
+  Position = poScreenCenter
+  OnCloseQuery = FormCloseQuery
+  LCLVersion = '4.8.0.0'
+  object lblTitle: TLabel
+    Left = 20
+    Height = 24
+    Top = 18
+    Width = 560
+    Anchors = [akTop, akLeft, akRight]
+    Caption = 'Analisando impressão digital do áudio…'
+    Font.Height = -15
+    Font.Style = [fsBold]
+    ParentFont = False
+  end
+  object lblStatus: TLabel
+    Left = 20
+    Height = 64
+    Top = 52
+    Width = 560
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    Caption = 'O arquivo MP3 permanece no seu computador. Apenas a impressão digital (Chromaprint) e a duração são enviadas ao AcoustID.'
+    WordWrap = True
+  end
+  object pbProgress: TProgressBar
+    Left = 20
+    Height = 22
+    Top = 128
+    Width = 560
+    Anchors = [akTop, akLeft, akRight]
+    Style = pbstMarquee
+    TabOrder = 0
+  end
+  object btnCancel: TButton
+    Left = 430
+    Height = 34
+    Top = 172
+    Width = 150
+    Anchors = [akRight, akBottom]
+    Cancel = True
+    Caption = 'Cancelar'
+    TabOrder = 1
+    OnClick = btnCancelClick
+  end
+  object tmrPoll: TTimer
+    Enabled = False
+    Interval = 100
+    OnTimer = tmrPollTimer
+    Left = 24
+    Top = 172
+  end
+end

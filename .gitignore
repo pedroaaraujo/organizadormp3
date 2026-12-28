@@ -1,0 +1,12 @@
+bin/
+lib/
+*.lps
+*.bak
+*.compiled
+backup/
+*.o
+*.ppu
+*.or
+*.a
+*.tmp
+*.session.json

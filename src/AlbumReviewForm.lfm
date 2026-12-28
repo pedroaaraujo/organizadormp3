@@ -1,0 +1,146 @@
+object AlbumReviewForm: TAlbumReviewForm
+  Left = 300
+  Height = 600
+  Top = 160
+  Width = 860
+  Caption = 'Revisar álbum em lote'
+  ClientHeight = 600
+  ClientWidth = 860
+  Constraints.MinHeight = 460
+  Constraints.MinWidth = 680
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  object pnlTop: TPanel
+    Left = 0
+    Height = 138
+    Top = 0
+    Width = 860
+    Align = alTop
+    BevelOuter = bvNone
+    TabOrder = 0
+    object lblHeader: TLabel
+      Left = 16
+      Height = 22
+      Top = 12
+      Width = 828
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'Copiar dados comuns da música de referência para as faixas selecionadas:'
+      Font.Style = [fsBold]
+      ParentFont = False
+    end
+    object chkArtist: TCheckBox
+      Left = 16
+      Height = 24
+      Top = 42
+      Width = 140
+      Caption = 'Artista'
+      TabOrder = 0
+      OnChange = OptionChanged
+    end
+    object chkAlbum: TCheckBox
+      Left = 168
+      Height = 24
+      Top = 42
+      Width = 140
+      Caption = 'Álbum'
+      Checked = True
+      State = cbChecked
+      TabOrder = 1
+      OnChange = OptionChanged
+    end
+    object chkYear: TCheckBox
+      Left = 320
+      Height = 24
+      Top = 42
+      Width = 140
+      Caption = 'Ano'
+      Checked = True
+      State = cbChecked
+      TabOrder = 2
+      OnChange = OptionChanged
+    end
+    object chkCover: TCheckBox
+      Left = 472
+      Height = 24
+      Top = 42
+      Width = 180
+      Caption = 'Capa proposta'
+      Checked = True
+      State = cbChecked
+      TabOrder = 3
+      OnChange = OptionChanged
+    end
+    object chkOnlyEmpty: TCheckBox
+      Left = 16
+      Height = 24
+      Top = 76
+      Width = 760
+      Caption = 'Preencher apenas campos vazios e músicas sem capa'
+      Checked = True
+      State = cbChecked
+      TabOrder = 4
+      OnChange = OptionChanged
+    end
+    object chkWholeFolder: TCheckBox
+      Left = 16
+      Height = 24
+      Top = 104
+      Width = 760
+      Caption = 'Incluir todas as selecionadas da mesma pasta, mesmo com álbum diferente ou vazio'
+      TabOrder = 5
+      OnChange = OptionChanged
+    end
+  end
+  object memPreview: TMemo
+    Left = 16
+    Height = 394
+    Top = 142
+    Width = 828
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 4
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 4
+    ReadOnly = True
+    ScrollBars = ssAutoBoth
+    TabOrder = 1
+  end
+  object pnlBottom: TPanel
+    Left = 0
+    Height = 60
+    Top = 540
+    Width = 860
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 2
+    object btnApply: TButton
+      Left = 16
+      Height = 36
+      Top = 12
+      Width = 250
+      Caption = 'Aplicar na revisão'
+      Default = True
+      ModalResult = 1
+      TabOrder = 0
+    end
+    object btnCancel: TButton
+      Left = 280
+      Height = 36
+      Top = 12
+      Width = 140
+      Cancel = True
+      Caption = 'Cancelar'
+      ModalResult = 2
+      TabOrder = 1
+    end
+    object lblSummary: TLabel
+      Left = 440
+      Height = 20
+      Top = 20
+      Width = 404
+      Alignment = taRightJustify
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'Títulos, faixas e discos individuais são preservados.'
+    end
+  end
+end

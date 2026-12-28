@@ -1,0 +1,404 @@
+object CatalogForm: TCatalogForm
+  Left = 220
+  Height = 760
+  Top = 100
+  Width = 1120
+  Caption = 'Encontrar informações e capas online'
+  ClientHeight = 760
+  ClientWidth = 1120
+  Constraints.MinHeight = 620
+  Constraints.MinWidth = 900
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  object pnlQuery: TPanel
+    Left = 0
+    Height = 148
+    Top = 0
+    Width = 1120
+    Align = alTop
+    BevelOuter = bvNone
+    TabOrder = 0
+    object lblArtist: TLabel
+      Left = 14
+      Height = 20
+      Top = 8
+      Width = 300
+      Caption = 'Artista para pesquisar'
+    end
+    object edtArtist: TEdit
+      Left = 14
+      Height = 28
+      Top = 30
+      Width = 300
+      TabOrder = 0
+    end
+    object lblTitle: TLabel
+      Left = 328
+      Height = 20
+      Top = 8
+      Width = 500
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'Título para pesquisar'
+    end
+    object edtTitle: TEdit
+      Left = 328
+      Height = 28
+      Top = 30
+      Width = 606
+      Anchors = [akTop, akLeft, akRight]
+      TabOrder = 1
+    end
+    object btnSearch: TButton
+      Left = 948
+      Height = 32
+      Top = 28
+      Width = 158
+      Anchors = [akTop, akRight]
+      Caption = 'Pesquisar'
+      Default = True
+      TabOrder = 2
+      OnClick = btnSearchClick
+    end
+    object lblContact: TLabel
+      Left = 14
+      Height = 20
+      Top = 66
+      Width = 700
+      Caption = 'Contato da aplicação (e-mail ou URL HTTPS; exigido pelo MusicBrainz)'
+    end
+    object edtContact: TEdit
+      Left = 14
+      Height = 28
+      Top = 88
+      Width = 690
+      TabOrder = 3
+    end
+    object lblPrivacy: TLabel
+      Left = 14
+      Height = 22
+      Top = 122
+      Width = 1092
+      Anchors = [akTop, akLeft, akRight]
+      Caption = 'A busca envia apenas artista, título e contato ao MusicBrainz. Áudio e caminhos locais não são enviados.'
+      Font.Color = clGrayText
+      ParentFont = False
+    end
+  end
+  object pnlCenter: TPanel
+    Left = 0
+    Height = 468
+    Top = 148
+    Width = 1120
+    Align = alClient
+    BevelOuter = bvNone
+    TabOrder = 1
+    object pnlLeft: TPanel
+      Left = 0
+      Height = 468
+      Top = 0
+      Width = 560
+      Align = alLeft
+      BevelOuter = bvNone
+      TabOrder = 0
+      object gbRecordings: TGroupBox
+        Left = 12
+        Height = 196
+        Top = 4
+        Width = 544
+        Align = alTop
+        BorderSpacing.Left = 12
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 4
+        Caption = '1. Gravações encontradas (até 20)'
+        ClientHeight = 174
+        ClientWidth = 540
+        TabOrder = 0
+        object lstRecordings: TListBox
+          Left = 4
+          Height = 126
+          Top = 4
+          Width = 532
+          Align = alClient
+          BorderSpacing.Around = 4
+          ItemHeight = 0
+          TabOrder = 0
+          OnClick = lstRecordingsClick
+        end
+        object pnlRecActions: TPanel
+          Left = 0
+          Height = 40
+          Top = 134
+          Width = 540
+          Align = alBottom
+          BevelOuter = bvNone
+          TabOrder = 1
+          object btnReleases: TButton
+            Left = 4
+            Height = 30
+            Top = 5
+            Width = 280
+            Caption = 'Atualizar álbuns desta música'
+            TabOrder = 0
+            OnClick = btnReleasesClick
+          end
+        end
+      end
+      object gbReleases: TGroupBox
+        Left = 12
+        Height = 256
+        Top = 204
+        Width = 544
+        Align = alClient
+        BorderSpacing.Left = 12
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 4
+        BorderSpacing.Bottom = 8
+        Caption = '2. Álbuns e edições desta gravação'
+        ClientHeight = 234
+        ClientWidth = 540
+        TabOrder = 1
+        object lstReleases: TListBox
+          Left = 4
+          Height = 186
+          Top = 4
+          Width = 532
+          Align = alClient
+          BorderSpacing.Around = 4
+          ItemHeight = 0
+          TabOrder = 0
+          OnClick = lstReleasesClick
+        end
+        object pnlRelActions: TPanel
+          Left = 0
+          Height = 40
+          Top = 194
+          Width = 540
+          Align = alBottom
+          BevelOuter = bvNone
+          TabOrder = 1
+          object btnDetails: TButton
+            Left = 4
+            Height = 30
+            Top = 5
+            Width = 280
+            Caption = 'Atualizar detalhes da edição'
+            TabOrder = 0
+            OnClick = btnDetailsClick
+          end
+        end
+      end
+    end
+    object splMiddle: TSplitter
+      Left = 560
+      Height = 468
+      Top = 0
+      Width = 6
+    end
+    object pnlRight: TPanel
+      Left = 566
+      Height = 468
+      Top = 0
+      Width = 554
+      Align = alClient
+      BevelOuter = bvNone
+      TabOrder = 2
+      object gbCover: TGroupBox
+        Left = 4
+        Height = 278
+        Top = 4
+        Width = 538
+        Align = alTop
+        BorderSpacing.Left = 4
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 12
+        Caption = 'Capa da edição selecionada'
+        ClientHeight = 256
+        ClientWidth = 534
+        TabOrder = 0
+        object pnlCoverFrame: TPanel
+          Left = 8
+          Height = 204
+          Top = 4
+          Width = 518
+          Align = alClient
+          BorderSpacing.Left = 8
+          BorderSpacing.Top = 4
+          BorderSpacing.Right = 8
+          BorderSpacing.Bottom = 4
+          BevelOuter = bvLowered
+          Color = clWhite
+          ParentBackground = False
+          ParentColor = False
+          TabOrder = 0
+          object imgCover: TImage
+            Left = 4
+            Height = 196
+            Top = 4
+            Width = 510
+            Align = alClient
+            BorderSpacing.Around = 3
+            Center = True
+            Proportional = True
+            Stretch = True
+          end
+        end
+        object pnlCoverActions: TPanel
+          Left = 0
+          Height = 44
+          Top = 212
+          Width = 534
+          Align = alBottom
+          BevelOuter = bvNone
+          TabOrder = 1
+          object btnCover: TButton
+            Left = 8
+            Height = 32
+            Top = 6
+            Width = 260
+            Caption = 'Consultar capa desta edição'
+            TabOrder = 0
+            OnClick = btnCoverClick
+          end
+        end
+      end
+      object gbInfo: TGroupBox
+        Left = 4
+        Height = 174
+        Top = 286
+        Width = 538
+        Align = alClient
+        BorderSpacing.Left = 4
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 12
+        BorderSpacing.Bottom = 8
+        Caption = 'Detalhes e conferência'
+        ClientHeight = 152
+        ClientWidth = 534
+        TabOrder = 1
+        object memInfo: TMemo
+          Left = 4
+          Height = 144
+          Top = 4
+          Width = 526
+          Align = alClient
+          BorderSpacing.Around = 4
+          ReadOnly = True
+          ScrollBars = ssAutoBoth
+          TabOrder = 0
+        end
+      end
+    end
+  end
+  object pnlBottom: TPanel
+    Left = 0
+    Height = 144
+    Top = 616
+    Width = 1120
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 2
+    object lblState: TLabel
+      Left = 14
+      Height = 34
+      Top = 6
+      Width = 820
+      Anchors = [akTop, akLeft, akRight]
+      AutoSize = False
+      Caption = 'Pesquise e escolha uma gravação. Nenhuma proposta é aplicada automaticamente.'
+      WordWrap = True
+    end
+    object pbBusy: TProgressBar
+      Left = 846
+      Height = 20
+      Top = 10
+      Width = 260
+      Anchors = [akTop, akRight]
+      TabOrder = 0
+      Visible = False
+    end
+    object chkTitle: TCheckBox
+      Left = 14
+      Height = 24
+      Top = 48
+      Width = 130
+      Caption = 'Título'
+      Checked = True
+      State = cbChecked
+      TabOrder = 1
+    end
+    object chkArtist: TCheckBox
+      Left = 154
+      Height = 24
+      Top = 48
+      Width = 130
+      Caption = 'Artista'
+      Checked = True
+      State = cbChecked
+      TabOrder = 2
+    end
+    object chkAlbum: TCheckBox
+      Left = 294
+      Height = 24
+      Top = 48
+      Width = 130
+      Caption = 'Álbum'
+      Checked = True
+      State = cbChecked
+      TabOrder = 3
+    end
+    object chkTrack: TCheckBox
+      Left = 434
+      Height = 24
+      Top = 48
+      Width = 150
+      Caption = 'Faixa e disco'
+      Checked = True
+      State = cbChecked
+      TabOrder = 4
+    end
+    object chkYear: TCheckBox
+      Left = 594
+      Height = 24
+      Top = 48
+      Width = 150
+      Caption = 'Ano da edição'
+      Checked = True
+      State = cbChecked
+      TabOrder = 5
+    end
+    object chkCover: TCheckBox
+      Left = 754
+      Height = 24
+      Top = 48
+      Width = 170
+      Caption = 'Capa consultada'
+      TabOrder = 6
+    end
+    object btnUse: TButton
+      Left = 14
+      Height = 36
+      Top = 92
+      Width = 360
+      Caption = 'Usar estas informações na revisão'
+      TabOrder = 7
+      OnClick = btnUseClick
+    end
+    object btnCancel: TButton
+      Left = 388
+      Height = 36
+      Top = 92
+      Width = 160
+      Cancel = True
+      Caption = 'Fechar'
+      TabOrder = 8
+      OnClick = btnCancelClick
+    end
+  end
+  object tmrPoll: TTimer
+    Enabled = False
+    Interval = 100
+    OnTimer = tmrPollTimer
+    Left = 1070
+    Top = 696
+  end
+end
