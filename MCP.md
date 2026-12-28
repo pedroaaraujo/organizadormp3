@@ -1,8 +1,8 @@
-# Servidor MCP — Organizador MP3
+# Servidor MCP — Organizador MP3 / FLAC
 
 O `organizador_mp3_mcp` é um servidor **MCP (Model Context Protocol)** nativo em Free Pascal, 100% headless (sem dependência de LCL, GTK2 ou X11), operando sobre **stdio JSON-RPC 2.0**.
 
-Ele compartilha o mesmo núcleo (`LibraryService.pas`) da interface gráfica, permitindo que assistentes de IA organizem bibliotecas MP3, busquem metadados e capas, configurem modelos de pasta/nome, **executem ensaios (dry-run) completos antes de aplicar** e revertam alterações com segurança.
+Ele compartilha o mesmo núcleo (`LibraryService.pas`) da interface gráfica, oferecendo suporte nativo a **MP3 e FLAC**, perfil **SnowSky Echo Mini**, detecção automática de capas locais, busca online de metadados/capas, **ensaios (dry-run) completos antes de aplicar** e reversão segura por histórico.
 
 ## Compilar
 
@@ -40,33 +40,44 @@ Você também pode copiar o JSON pronto diretamente na aba **Servidor MCP** da j
 }
 ```
 
+## Perfil SnowSky Echo Mini
+
+Passe `"device_profile": "snowsky_echo_mini"` em `configure_organization`, `fetch_cover`, `attach_folder_covers`, `rehearse_apply` ou `apply_changes` para ativar:
+
+- MP3 gravado sempre em **ID3v2.3** (UTF-16LE BOM + `TYER`).
+- Remoção de quadros problemáticos (`PRIV`, `GEOB`, `COMM`, `WXXX`, `WOAF`, `WOAR`, `WOAS`, `MCDI`, `UFID`).
+- **Capa frontal única** em **Baseline JPEG (`SOF0`) 500 × 500 px** (não progressivo, qualidade ajustada automaticamente para ficar ≤ 280 KiB).
+- FLAC com remoção de cabeçalho ID3v2 espúrio, limpeza de `COMMENT`/`DESCRIPTION` e alerta caso `max_block_size > 4096`.
+- Alerta no ensaio se a biblioteca exceder 8.192 faixas.
+
 ## Fluxo recomendado (com ensaio obrigatório)
 
-1. `scan_library` — analisa a pasta raiz da biblioteca.
-2. `list_tracks` / `get_track` — inspeciona tags atuais, sugestões e conflitos.
+1. `scan_library` — analisa MP3 e FLAC da pasta raiz da biblioteca.
+2. `list_tracks` / `get_track` — inspeciona tags atuais, sugestões, `flac_max_block_size` e conflitos.
 3. `search_metadata` → `get_recording_releases` → `get_release_details` (ou `identify_by_audio`) — identifica músicas no catálogo online.
-4. `fetch_cover` ou `apply_catalog_match` — localiza, padroniza (JPEG 90%, máx. 600 px) e anexa capas.
+4. `attach_folder_covers` (capas locais por pasta), `fetch_cover` ou `apply_catalog_match` — padroniza e anexa capas.
 5. `update_track_proposal` / `batch_update_album` / `infer_folder_artists` — ajusta propostas em sessão.
-6. `configure_organization` — define `name_template` (ex.: `{faixa:02} - {titulo}`), `folder_template` (ex.: `{artista}/{album}`) e `organize_folders: true`.
-7. **`rehearse_apply`** — executa **ensaio (dry-run)** completo sem tocar no disco: valida hashes, permissões, colisões, subpastas a criar e gravação ID3/MPEG em memória.
+6. `configure_organization` — define `name_template`, `folder_template`, `organize_folders` e `device_profile`.
+7. **`rehearse_apply`** — executa **ensaio (dry-run)** completo sem tocar no disco: valida hashes, permissões, colisões, subpastas a criar, avisos do Echo Mini e gravação ID3/FLAC em memória.
 8. **`apply_changes`** com `confirm: true` — aplica com backup integral, staging atômico, verificação pós-escrita e histórico `operation.json`.
 9. `list_histories` → **`rehearse_undo`** → `undo_operation` (`confirm: true`) — reverte operações com segurança.
 
-## Lista completa de ferramentas (19)
+## Lista completa de ferramentas (20)
 
 | Ferramenta | Descrição |
 |---|---|
-| `scan_library` | Analisa recursivamente uma pasta MP3 e salva a sessão. |
+| `scan_library` | Analisa recursivamente MP3 e FLAC e salva a sessão. |
 | `list_tracks` | Lista e filtra músicas da sessão (`all`, `needs_review`, `selected`, `conflicts`, `no_cover`). |
-| `get_track` | Detalhes completos, origens por campo e padrões da pasta. |
+| `get_track` | Detalhes completos, origens por campo, `flac_max_block_size` e padrões da pasta. |
 | `update_track_proposal` | Edita proposta e seleção de uma faixa (somente em sessão). |
 | `batch_update_album` | Propaga artista, álbum, ano e/ou capa para o álbum ou pasta. |
 | `infer_folder_artists` | Infere artista ausente por consenso (≥3 tags concordantes). |
-| `configure_organization` | Configura e valida modelos de nome e pasta. |
+| `configure_organization` | Configura e valida modelos de nome, pasta e `device_profile`. |
 | `search_metadata` | Busca gravações no MusicBrainz. |
 | `get_recording_releases` | Lista edições/álbuns de uma gravação. |
 | `get_release_details` | Detalha álbum, faixa, disco e ano de uma edição. |
 | `fetch_cover` | Baixa capa do Cover Art Archive ou carrega imagem local e padroniza. |
+| `attach_folder_covers` | Detecta capas frontais em cada pasta (ignorando `verso`/`back`), padroniza e anexa. |
 | `apply_catalog_match` | Aplica campos conferidos do MusicBrainz (e capa opcional) à faixa. |
 | `identify_by_audio` | Gera fingerprint via `fpcalc` e consulta AcoustID. |
 | `rehearse_apply` | **Ensaio (dry-run)** completo sem modificar o disco. |
