@@ -208,6 +208,8 @@ begin
   Result.Add('suggested_target_path', T.SuggestedTargetPath);
   Result.Add('has_cover', T.HasCover);
   Result.Add('has_proposed_cover', T.ProposedCoverData <> '');
+  if T.FlacMaxBlockSize > 0 then
+    Result.Add('flac_max_block_size', T.FlacMaxBlockSize);
 
   if IncludeDetails then
   begin

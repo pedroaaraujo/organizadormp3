@@ -70,8 +70,8 @@ begin
   if Pos(':', S) > 0 then
     Exit('Dois-pontos só são permitidos em {faixa:02}.');
 
-  if AnsiEndsText('.mp3', Trim(Template)) then
-    Exit('Não inclua .mp3; a extensão é adicionada automaticamente.');
+  if AnsiEndsText('.mp3', Trim(Template)) or AnsiEndsText('.flac', Trim(Template)) then
+    Exit('Não inclua extensão (.mp3/.flac); ela é adicionada automaticamente.');
 end;
 
 function ValidateFolderTemplate(const FolderTemplate: string): string;
@@ -215,7 +215,10 @@ begin
     Exit;
   end;
 
-  Result := SafeName(Result) + '.mp3';
+  if SameText(ExtractFileExt(T.Path), '.flac') then
+    Result := SafeName(Result) + '.flac'
+  else
+    Result := SafeName(Result) + '.mp3';
   if Length(Result) > 240 then
   begin
     Problem := 'Nome excede 240 bytes; reduza os campos ou o modelo';

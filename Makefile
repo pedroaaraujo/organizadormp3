@@ -1,6 +1,6 @@
 .PHONY: all gui mcp test test-ui clean
 
-SUITES := core_tests review_tests catalog_tests operation_tests cover_tests http_transport_tests workflow_tests service_tests mcp_tests
+SUITES := core_tests review_tests catalog_tests operation_tests cover_tests http_transport_tests workflow_tests service_tests mcp_tests flac_tests
 FPC := fpc
 LAZBUILD := lazbuild
 FPC_FLAGS := -B -Cr -Co -Ci -gl -Fusrc -FUlib/tests -FEbin

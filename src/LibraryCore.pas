@@ -9,7 +9,13 @@ uses
 
 type
   TDeviceProfile = (dpStandard, dpSnowSkyEchoMini);
+  TTagField = (tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover);
+  TTagFields = set of TTagField;
 
+const
+  AllTagFields: TTagFields = [tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover];
+
+type
   TTrack = record
     Path: string;
     Title: string;
@@ -40,11 +46,13 @@ type
     HasCover: Boolean;
     Selected: Boolean;
     ManuallyEdited: Boolean;
+    FlacMaxBlockSize: Word;
     Origins: array[0..6] of string; { título, artista, álbum, faixa, ano, disco, capa }
   end;
 
   TTracks = array of TTrack;
 
+function IsSupportedAudioExt(const Path: string): Boolean;
 function NormalizeText(const S: string): string;
 function SafeName(S: string): string;
 procedure Suggest(var T: TTrack);
@@ -53,6 +61,17 @@ function DeviceProfileToStr(Profile: TDeviceProfile): string;
 function StrToDeviceProfile(const S: string): TDeviceProfile;
 
 implementation
+
+uses
+  FlacSupport;
+
+function IsSupportedAudioExt(const Path: string): Boolean;
+var
+  Ext: string;
+begin
+  Ext := LowerCase(ExtractFileExt(Path));
+  Result := (Ext = '.mp3') or (Ext = '.flac');
+end;
 
 function DeviceProfileToStr(Profile: TDeviceProfile): string;
 begin
@@ -222,7 +241,10 @@ begin
   else
     Base := T.SuggestedTitle;
 
-  T.SuggestedName := SafeName(Base) + '.mp3';
+  if SameText(ExtractFileExt(T.Path), '.flac') then
+    T.SuggestedName := SafeName(Base) + '.flac'
+  else
+    T.SuggestedName := SafeName(Base) + '.mp3';
   if T.Path <> '' then
     T.SuggestedTargetPath := ExtractFilePath(T.Path) + T.SuggestedName
   else
@@ -307,6 +329,11 @@ var
   Size, FrameSize: LongWord;
   P, Version: Integer;
 begin
+  if IsFlacPathOrContent(T.Path) then
+  begin
+    ReadFlacTags(T);
+    Exit;
+  end;
   Header := '';
   Data := '';
   V1 := '';

@@ -8,8 +8,8 @@ uses
   Classes, SysUtils, LibraryCore, FileSafety;
 
 type
-  TTagField = (tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover);
-  TTagFields = set of TTagField;
+  TTagField = LibraryCore.TTagField;
+  TTagFields = LibraryCore.TTagFields;
 
 const
   AllTagFields: TTagFields = [tfTitle, tfArtist, tfAlbum, tfTrack, tfDisc, tfYear, tfCover];
@@ -22,7 +22,7 @@ function ReadFrontCover(const Path: string): RawByteString;
 implementation
 
 uses
-  CoverValidation;
+  CoverValidation, FlacSupport;
 
 function SizeValue(const S: RawByteString; P: Integer; SynchSafe: Boolean): LongWord;
 var
@@ -176,6 +176,8 @@ var
   Version: Integer;
   Data: RawByteString;
 begin
+  if IsFlacPathOrContent(Path) then
+    Exit(FlacAudioStart(Path));
   Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
     ReadLayout(Stream, Version, Data, Result);
@@ -287,6 +289,8 @@ var
   Offset: Int64;
   Size: LongWord;
 begin
+  if IsFlacPathOrContent(Path) then
+    Exit(ReadFlacFrontCover(Path));
   Result := '';
   Stream := TFileStream.Create(Path, fmOpenRead or fmShareDenyWrite);
   try
@@ -413,6 +417,11 @@ var
 begin
   Buffer[0] := 0;
   CheckStop(Stop);
+  if IsFlacPathOrContent(Source) then
+  begin
+    WriteFlacCopy(Source, Output, Proposal, Fields, DeviceProfile, Stop);
+    Exit;
+  end;
   EchoMini := DeviceProfile = dpSnowSkyEchoMini;
   Current := Default(TTrack);
   Current.Path := Source;

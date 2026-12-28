@@ -93,7 +93,7 @@ begin
       Path := IncludeTrailingPathDelimiter(Folder) + Rec.Name;
       if (Rec.Attr and faDirectory) <> 0 then
         Scan(Path)
-      else if SameText(ExtractFileExt(Rec.Name), '.mp3') then
+      else if IsSupportedAudioExt(Rec.Name) then
       begin
         T := Default(TTrack);
         T.Path := Path;

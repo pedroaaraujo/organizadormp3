@@ -111,6 +111,7 @@ begin
       ItemObj.Add('HasCover', Tracks[I].HasCover);
       ItemObj.Add('Selected', Tracks[I].Selected);
       ItemObj.Add('ManuallyEdited', Tracks[I].ManuallyEdited);
+      ItemObj.Add('FlacMaxBlockSize', Tracks[I].FlacMaxBlockSize);
 
       Origins := TJSONArray.Create;
       ItemObj.Add('origins', Origins);
@@ -275,6 +276,7 @@ begin
       TempTracks[I].HasCover := ItemObj.Get('HasCover', False);
       TempTracks[I].Selected := ItemObj.Get('Selected', False);
       TempTracks[I].ManuallyEdited := ItemObj.Get('ManuallyEdited', False);
+      TempTracks[I].FlacMaxBlockSize := ItemObj.Get('FlacMaxBlockSize', 0);
 
       Origins := ItemObj.Arrays['origins'];
       if Origins.Count <> 7 then

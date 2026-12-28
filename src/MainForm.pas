@@ -365,7 +365,7 @@ begin
        mtConfirmation, [mbYes, mbNo], 0) <> mrYes) then
     Exit;
   Folder := '';
-  if not SelectDirectory('Selecionar biblioteca MP3', '', Folder) then
+  if not SelectDirectory('Selecionar biblioteca MP3 / FLAC', '', Folder) then
     Exit;
   AnalyzeFolder(Folder);
 end;

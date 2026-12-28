@@ -282,7 +282,7 @@ object LibraryForm: TLibraryForm
       Height = 18
       Top = 5
       Width = 240
-      Caption = 'Modelo de nome (sem .mp3)'
+      Caption = 'Modelo de nome (sem extensão)'
     end
     object NameTemplate: TComboBox
       Left = 14

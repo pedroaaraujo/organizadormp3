@@ -1024,6 +1024,14 @@ begin
       else
         Item.CoverAfter := Item.CoverBefore;
 
+      if (Reason = '') and (Profile = dpSnowSkyEchoMini) and (CopyTracks[I].FlacMaxBlockSize > 4096) then
+      begin
+        W := Length(Result.Warnings);
+        SetLength(Result.Warnings, W + 1);
+        Result.Warnings[W] := Format('%s: FLAC max_block_size=%d (>4096 pode falhar no SnowSky Echo Mini).',
+          [ExtractFileName(Item.SourcePath), CopyTracks[I].FlacMaxBlockSize]);
+      end;
+
       if (Reason = '') and VerifyID3 and (Fields <> []) and FileExists(Item.SourcePath) then
       begin
         Mem := TMemoryStream.Create;
