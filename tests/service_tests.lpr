@@ -476,6 +476,27 @@ begin
       WriteBytes(Root + 'orphan_info.mp3', StringOfChar(#0, 27) + 'Info' + #0#0#0#$0F + StringOfChar(#0, 100) + Audio);
       Check(AudioStart(Root + 'orphan_info.mp3') = 0, 'AudioStart aceita Info órfão seguido de MPEG válido');
 
+      { 7) ID3v2.4 UTF-8 T* with trailing NUL and multi-value NUL downgraded to v2.3 }
+      DirtyFrames := 'TCON' + MakeFourSize(5, True) + #0#0 + #3 + 'Pop' + #0 +
+                     'TPUB' + MakeFourSize(17, True) + #0#0 + #3 + 'Label A' + #0 + 'Label B' + #0;
+      DirtyMP3 := 'ID3' + #4#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'v24_nul.mp3', DirtyMP3);
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'v24_nul.mp3';
+        EchoTrack.SuggestedTitle := 'Nul Ok';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Copy(OutMP3, 1, 5) = 'ID3'#3#0, 'v2.4 NUL gravado como ID3v2.3');
+        Check(Pos('L'#0'a'#0'b'#0'e'#0'l'#0' '#0'A'#0' '#0'/'#0' '#0'L'#0'a'#0'b'#0'e'#0'l'#0' '#0'B'#0, OutMP3) > 0,
+              'v2.4 multi-valor TPUB convertido para "Label A / Label B" em UTF-16LE');
+      finally
+        OutMem.Free;
+      end;
+
       { 6) NormalizeEmbeddedCovers (embedded PNG -> 500x500 Baseline JPEG) }
       RawPNG := ReadBytes(Root + 'folder.png');
       DirtyFrames := 'APIC' + MakeFourSize(1 + 9 + 1 + 1 + 1 + Length(RawPNG), False) + #0#0 +

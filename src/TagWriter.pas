@@ -427,11 +427,66 @@ begin
             (ID = 'UFID');
 end;
 
+function CleanV24TextForV23(const FrameID: string; const RawUTF8: RawByteString): string;
+var
+  S, Part: string;
+  I, N: Integer;
+begin
+  S := RawUTF8;
+  while (Length(S) > 0) and (S[Length(S)] = #0) do
+    Delete(S, Length(S), 1);
+
+  if (FrameID = 'TRCK') or (FrameID = 'TPOS') or (FrameID = 'TYER') or (FrameID = 'TDRC') then
+  begin
+    I := Pos(#0, S);
+    if I > 0 then
+      SetLength(S, I - 1);
+    Result := Trim(S);
+  end
+  else
+  begin
+    Result := '';
+    Part := '';
+    N := Length(S);
+    for I := 1 to N do
+    begin
+      if S[I] = #0 then
+      begin
+        Part := Trim(Part);
+        if Part <> '' then
+        begin
+          if Result <> '' then
+            Result := Result + ' / ';
+          Result := Result + Part;
+        end;
+        Part := '';
+      end
+      else if Ord(S[I]) < 32 then
+        Part := Part + ' '
+      else
+        Part := Part + S[I];
+    end;
+    Part := Trim(Part);
+    if Part <> '' then
+    begin
+      if Result <> '' then
+        Result := Result + ' / ';
+      Result := Result + Part;
+    end;
+    Result := Trim(Result);
+  end;
+  for I := 1 to Length(Result) do
+    if Ord(Result[I]) < 32 then
+      Result[I] := ' ';
+  Result := Trim(Result);
+end;
+
 procedure WriteTagCopy(const Source: string; Output: TStream; const Proposal: TTrack;
   Fields: TTagFields; Stop: TStopCheck; DeviceProfile: TDeviceProfile);
 var
   Input: TFileStream;
   Data, Frames, FrameID, Header, Payload, FrameBody, DeU: RawByteString;
+  CleanVal: string;
   Current: TTrack;
   Offset: Int64;
   OrigVersion, OutVersion, P, J, N, DescriptionStart, Kind, ApicCount: Integer;
@@ -695,7 +750,11 @@ begin
         begin
           if (FrameID <> 'TXXX') and (OrigVersion = 4) and (OutVersion = 3) and
              (FrameID[1] = 'T') and (Length(FrameBody) >= 1) and (FrameBody[1] = #3) then
-            Frames := Frames + TextFrame(FrameID, Copy(FrameBody, 2, MaxInt), 3)
+          begin
+            CleanVal := CleanV24TextForV23(FrameID, Copy(FrameBody, 2, MaxInt));
+            if CleanVal <> '' then
+              Frames := Frames + TextFrame(FrameID, CleanVal, 3);
+          end
           else
             Frames := Frames + FrameID + EncSize(Length(FrameBody), OutVersion = 4) + #0#0 + FrameBody;
         end
