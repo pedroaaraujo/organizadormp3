@@ -62,7 +62,7 @@ Passe `"device_profile": "snowsky_echo_mini"` em `configure_organization`, `fetc
 8. **`apply_changes`** com `confirm: true` — aplica com backup integral, staging atômico, verificação pós-escrita e histórico `operation.json`.
 9. `list_histories` → **`rehearse_undo`** → `undo_operation` (`confirm: true`) — reverte operações com segurança.
 
-## Lista completa de ferramentas (21)
+## Lista completa de ferramentas (22)
 
 | Ferramenta | Descrição |
 |---|---|
@@ -70,6 +70,7 @@ Passe `"device_profile": "snowsky_echo_mini"` em `configure_organization`, `fetc
 | `list_tracks` | Lista e filtra músicas da sessão (`all`, `needs_review`, `selected`, `conflicts`, `no_cover`). |
 | `get_track` | Detalhes completos, origens por campo, `flac_max_block_size` e padrões da pasta. |
 | `update_track_proposal` | Edita proposta e seleção de uma faixa (somente em sessão). |
+| `bulk_update_proposals` | Atualiza propostas em lote em memória com um único recálculo de plano e salvamento. |
 | `batch_update_album` | Propaga artista, álbum, ano e/ou capa para o álbum ou pasta. |
 | `infer_folder_artists` | Infere artista ausente por consenso (≥3 tags concordantes). |
 | `configure_organization` | Configura e valida modelos de nome, pasta e `device_profile`. |

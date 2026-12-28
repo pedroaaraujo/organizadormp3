@@ -210,7 +210,7 @@ begin
       RespObj := ParseJSONObj(Server.HandleMessage('{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'));
       try
         Arr := RespObj.Objects['result'].Arrays['tools'];
-        Check(Arr.Count = 21, '21 ferramentas MCP registradas (encontrado: ' + IntToStr(Arr.Count) + ')');
+        Check(Arr.Count = 22, '22 ferramentas MCP registradas (encontrado: ' + IntToStr(Arr.Count) + ')');
       finally
         RespObj.Free;
       end;
@@ -268,6 +268,15 @@ begin
           '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"update_track_proposal","arguments":{"index":0,"artist":"Artista MCP","title":"Faixa MCP","album":"Album MCP","track":"1","year":"2025"}}}');
         try
           Check(not RespObj.Objects['result'].Get('isError', True), 'stdio update_track_proposal');
+        finally
+          RespObj.Free;
+        end;
+
+        RespObj := SendProcLine(Proc,
+          '{"jsonrpc":"2.0","id":121,"method":"tools/call","params":{"name":"bulk_update_proposals","arguments":{"updates":[{"index":0,"title":"Faixa MCP"}]}}}');
+        try
+          Check(RespObj.Objects['result'].Objects['structuredContent'].Get('updated_count', 0) = 1,
+            'stdio bulk_update_proposals');
         finally
           RespObj.Free;
         end;

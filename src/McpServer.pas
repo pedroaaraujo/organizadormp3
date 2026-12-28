@@ -293,6 +293,13 @@ begin
     'Reencoda capas frontais já incorporadas fora do padrão do perfil ativo (com cache SHA-1 por imagem) e anexa como proposta.',
     P, []));
 
+  { 22. bulk_update_proposals }
+  P := TJSONObject.Create;
+  P.Add('updates', PropObjectArray('Lista de objetos com index/path e campos opcionais (title, artist, album, track, disc, year, selected).'));
+  Tools.Add(BuildToolDef('bulk_update_proposals',
+    'Atualiza propostas de várias faixas em lote em memória com apenas um recálculo de plano e salvamento de sessão ao final.',
+    P, ['updates']));
+
   Res := TJSONObject.Create;
   Res.Add('tools', Tools);
   Result := BuildResult(ID, Res);
@@ -382,7 +389,7 @@ end;
 function TMcpServer.HandleToolsCall(ID: TJSONData; Params: TJSONObject): string;
 var
   ToolName, FilterStr, SearchStr, AlbumStr, ReleaseID, RecordingID, LocalImg, Contact, Desc: string;
-  Args, Payload: TJSONObject;
+  Args, Payload, ItemObj: TJSONObject;
   Arr: TJSONArray;
   Warnings: TStringArray;
   I, Offset, Limit, FilterIdx, Total, Matched, Returned, Idx, Count: Integer;
@@ -756,6 +763,36 @@ begin
           Count := FService.NormalizeEmbeddedCovers(Args.Get('only_non_compliant', True));
           Payload.Add('normalized_count', Count);
           Payload.Add('device_profile', DeviceProfileToStr(FService.Preferences.DeviceProfile));
+          Result := BuildToolSuccess(ID, Payload);
+          Payload := nil;
+        end
+        else if ToolName = 'bulk_update_proposals' then
+        begin
+          if (Args.Find('updates') = nil) or (Args.Find('updates').JSONType <> jtArray) then
+            raise Exception.Create('Informe um array "updates".');
+          Arr := Args.Arrays['updates'];
+          Count := 0;
+          for I := 0 to Arr.Count - 1 do
+          begin
+            if Arr.Items[I].JSONType <> jtObject then
+              Continue;
+            ItemObj := Arr.Objects[I];
+            Idx := ResolveTrack(ItemObj);
+            FService.UpdateTrackProposal(
+              Idx,
+              ItemObj.Find('title') <> nil, ItemObj.Get('title', ''),
+              ItemObj.Find('artist') <> nil, ItemObj.Get('artist', ''),
+              ItemObj.Find('album') <> nil, ItemObj.Get('album', ''),
+              ItemObj.Find('track') <> nil, ItemObj.Get('track', ''),
+              ItemObj.Find('disc') <> nil, ItemObj.Get('disc', ''),
+              ItemObj.Find('year') <> nil, ItemObj.Get('year', ''),
+              ItemObj.Find('selected') <> nil, ItemObj.Get('selected', True),
+              True
+            );
+            Inc(Count);
+          end;
+          FService.FinishBulkUpdate;
+          Payload.Add('updated_count', Count);
           Result := BuildToolSuccess(ID, Payload);
           Payload := nil;
         end

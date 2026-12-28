@@ -17,6 +17,7 @@ function PropString(const Desc: string): TJSONObject;
 function PropInteger(const Desc: string; DefaultVal: Integer): TJSONObject;
 function PropBoolean(const Desc: string; DefaultVal: Boolean): TJSONObject;
 function PropStringArray(const Desc: string): TJSONObject;
+function PropObjectArray(const Desc: string): TJSONObject;
 function BuildToolDef(const Name, Description: string; Props: TJSONObject;
   const Required: array of string): TJSONObject;
 
@@ -151,6 +152,18 @@ begin
   Result.Add('type', 'array');
   ItemsObj := TJSONObject.Create;
   ItemsObj.Add('type', 'string');
+  Result.Add('items', ItemsObj);
+  Result.Add('description', Desc);
+end;
+
+function PropObjectArray(const Desc: string): TJSONObject;
+var
+  ItemsObj: TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('type', 'array');
+  ItemsObj := TJSONObject.Create;
+  ItemsObj.Add('type', 'object');
   Result.Add('items', ItemsObj);
   Result.Add('description', Desc);
 end;

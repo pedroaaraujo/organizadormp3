@@ -121,7 +121,9 @@ type
       SetTrack: Boolean; const TrackNum: string;
       SetDisc: Boolean; const DiscNum: string;
       SetYear: Boolean; const Year: string;
-      SetSelected: Boolean; Selected: Boolean);
+      SetSelected: Boolean; Selected: Boolean;
+      SkipRefreshAndSave: Boolean = False);
+    procedure FinishBulkUpdate;
 
     function BatchUpdateAlbum(SourceIndex: Integer; Fields: TBatchFields;
       OnlyEmpty, WholeFolder: Boolean): Integer;
@@ -668,7 +670,8 @@ procedure TLibraryService.UpdateTrackProposal(TrackIndex: Integer;
   SetTrack: Boolean; const TrackNum: string;
   SetDisc: Boolean; const DiscNum: string;
   SetYear: Boolean; const Year: string;
-  SetSelected: Boolean; Selected: Boolean);
+  SetSelected: Boolean; Selected: Boolean;
+  SkipRefreshAndSave: Boolean);
 var
   ChangedMeta: Boolean;
 begin
@@ -720,6 +723,15 @@ begin
   if SetSelected then
     Tracks[TrackIndex].Selected := Selected;
 
+  if not SkipRefreshAndSave then
+  begin
+    RefreshPlan;
+    SaveSessionFile;
+  end;
+end;
+
+procedure TLibraryService.FinishBulkUpdate;
+begin
   RefreshPlan;
   SaveSessionFile;
 end;

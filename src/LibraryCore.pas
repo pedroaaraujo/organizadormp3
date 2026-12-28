@@ -471,7 +471,8 @@ var
   Header, Data, FrameID, Value, V1, FrameBody: RawByteString;
   Size, FrameSize: LongWord;
   P, Version: Integer;
-  TagUnsync, FrameUnsync: Boolean;
+  TagUnsync, FrameUnsync, FrameHasDLI: Boolean;
+  BodyOff: Integer;
 begin
   if IsFlacPathOrContent(T.Path) then
   begin
@@ -594,14 +595,23 @@ begin
         raise Exception.Create('Quadro ID3 truncado');
 
       FrameUnsync := (Version = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
-      if (((Version = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+      FrameHasDLI := (Version = 4) and ((Ord(Data[P + 9]) and $01) <> 0);
+      if (((Version = 4) and ((Ord(Data[P + 9]) and not $03) = 0)) or
           ((Version = 3) and (Data[P + 9] = #0))) and (FrameSize > 0) then
       begin
         if FrameID = 'APIC' then
           T.HasCover := True
         else
         begin
-          FrameBody := Copy(Data, P + 10, FrameSize);
+          BodyOff := 10;
+          if FrameHasDLI then
+          begin
+            if FrameSize < 4 then
+              raise Exception.Create('Quadro ID3v2.4 com DLI truncado');
+            BodyOff := 14;
+            Dec(FrameSize, 4);
+          end;
+          FrameBody := Copy(Data, P + BodyOff, FrameSize);
           if TagUnsync or FrameUnsync then
             FrameBody := DeUnsyncID3(FrameBody);
           Value := DecodeTextFrame(FrameBody);
@@ -620,6 +630,8 @@ begin
             else if (FrameID = 'TYER') or (FrameID = 'TDRC') then
               T.Year := Value;
           end;
+          if FrameHasDLI then
+            Inc(FrameSize, 4);
         end;
       end
       else if FrameSize > 0 then

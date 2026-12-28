@@ -497,6 +497,60 @@ begin
         OutMem.Free;
       end;
 
+      { 8) ID3v2.4 frame with DLI + unsync flag ($03) downgraded cleanly to v2.3 }
+      DirtyFrames := 'TIT2' + MakeFourSize(11, True) + #0#3 + #0#0#0#6 + #3 + 'DliOk' + #0;
+      DirtyMP3 := 'ID3' + #4#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'v24_dli.mp3', DirtyMP3);
+      ReadBack := Default(TTrack);
+      ReadBack.Path := Root + 'v24_dli.mp3';
+      ReadTags(ReadBack);
+      Check(ReadBack.Title = 'DliOk', 'ReadTags leu ID3v2.4 com DLI+unsync ($03)');
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'v24_dli.mp3';
+        EchoTrack.SuggestedArtist := 'Artista DLI';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfArtist], nil, dpSnowSkyEchoMini);
+        SetLength(OutMP3, OutMem.Size);
+        OutMem.Position := 0;
+        OutMem.ReadBuffer(OutMP3[1], OutMem.Size);
+        Check(Copy(OutMP3, 1, 5) = 'ID3'#3#0, 'v2.4 DLI ($03) gravado como ID3v2.3');
+      finally
+        OutMem.Free;
+      end;
+
+      { 9) ID3v2.3 with non-zero trailing garbage after null padding terminator }
+      DirtyFrames := 'TIT2' + MakeFourSize(7, False) + #0#0 + #0 + 'PadOk' + #0 +
+                     #0#0#0#0 + 'GARBAGE';
+      DirtyMP3 := 'ID3' + #3#0#0 + MakeFourSize(Length(DirtyFrames), True) + DirtyFrames + Audio;
+      WriteBytes(Root + 'bad_pad.mp3', DirtyMP3);
+      OutMem := TMemoryStream.Create;
+      try
+        EchoTrack := Default(TTrack);
+        EchoTrack.Path := Root + 'bad_pad.mp3';
+        EchoTrack.SuggestedTitle := 'Pad Limpo';
+        WriteTagCopy(EchoTrack.Path, OutMem, EchoTrack, [tfTitle], nil, dpSnowSkyEchoMini);
+        Check(OutMem.Size > Length(Audio), 'padding com lixo após #0 tolerado na gravação');
+      finally
+        OutMem.Free;
+      end;
+
+      { 10) RIFF-wrapped MP3 accepted; MZP, %PDF, and MP4 ftyp rejected }
+      WriteBytes(Root + 'riff.mp3', 'RIFF' + StringOfChar(#0, 68) + Audio);
+      Check(AudioStart(Root + 'riff.mp3') = 0, 'AudioStart aceita MP3 encapsulado em RIFF');
+      WriteBytes(Root + 'mzp.mp3', 'MZP' + #0 + StringOfChar(#0, 200));
+      WriteBytes(Root + 'pdf.mp3', '%PDF-1.5' + StringOfChar(#0, 200));
+      WriteBytes(Root + 'mp4.mp3', #0#0#0#$1C + 'ftypM4A ' + StringOfChar(#0, 200));
+      Err := '';
+      try AudioStart(Root + 'mzp.mp3'); except on E: Exception do Err := E.Message; end;
+      Check(Err <> '', 'AudioStart rejeita MZP');
+      Err := '';
+      try AudioStart(Root + 'pdf.mp3'); except on E: Exception do Err := E.Message; end;
+      Check(Err <> '', 'AudioStart rejeita %PDF');
+      Err := '';
+      try AudioStart(Root + 'mp4.mp3'); except on E: Exception do Err := E.Message; end;
+      Check(Err <> '', 'AudioStart rejeita MP4 ftyp');
+
       { 6) NormalizeEmbeddedCovers (embedded PNG -> 500x500 Baseline JPEG) }
       RawPNG := ReadBytes(Root + 'folder.png');
       DirtyFrames := 'APIC' + MakeFourSize(1 + 9 + 1 + 1 + 1 + Length(RawPNG), False) + #0#0 +

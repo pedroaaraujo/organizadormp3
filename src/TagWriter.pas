@@ -227,12 +227,12 @@ begin
   if HasTwoMPEGFrames(Stream, Offset) then
     Exit;
 
-  { Allow orphan Xing/Info VBR header missing its leading 4-byte MPEG frame header. }
+  { Allow orphan Xing/Info VBR header or RIFF-wrapped MP3 header before MPEG frames. }
   Marker := '';
   SetLength(Marker, 4);
   Stream.Position := Offset;
   Stream.ReadBuffer(Marker[1], 4);
-  if (Marker = 'Info') or (Marker = 'Xing') then
+  if (Marker = 'Info') or (Marker = 'Xing') or (Marker = 'RIFF') then
   begin
     Limit := Offset + 4096;
     if Limit > Stream.Size - 4 then
@@ -368,7 +368,9 @@ var
   Data, Body, DeU: RawByteString;
   Offset: Int64;
   Size: LongWord;
-  TagUnsync, HadStacked, FrameUnsync: Boolean;
+  TagUnsync, HadStacked, FrameUnsync, FrameHasDLI: Boolean;
+  BodyOff: Integer;
+  BodySize: LongWord;
 begin
   if IsFlacPathOrContent(Path) then
     Exit(ReadFlacFrontCover(Path));
@@ -392,11 +394,21 @@ begin
       if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro de capa truncado.');
       FrameUnsync := (Version = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
+      FrameHasDLI := (Version = 4) and ((Ord(Data[P + 9]) and $01) <> 0);
       if (Copy(Data, P, 4) = 'APIC') and
-         (((Version = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+         (((Version = 4) and ((Ord(Data[P + 9]) and not $03) = 0)) or
           ((Version = 3) and (Data[P + 9] = #0))) then
       begin
-        Body := Copy(Data, P + 10, Size);
+        BodyOff := 10;
+        BodySize := Size;
+        if FrameHasDLI then
+        begin
+          if BodySize < 4 then
+            raise Exception.Create('Quadro de capa com DLI truncado.');
+          BodyOff := 14;
+          Dec(BodySize, 4);
+        end;
+        Body := Copy(Data, P + BodyOff, BodySize);
         if FrameUnsync then
           Result := PictureData(DeUnsyncID3(Body))
         else
@@ -489,10 +501,10 @@ var
   CleanVal: string;
   Current: TTrack;
   Offset: Int64;
-  OrigVersion, OutVersion, P, J, N, DescriptionStart, Kind, ApicCount: Integer;
-  Size: LongWord;
+  OrigVersion, OutVersion, P, J, N, DescriptionStart, Kind, ApicCount, BodyOff: Integer;
+  Size, BodySize: LongWord;
   Changed: TTagFields;
-  Drop, ForceSanitizeRewrite, EchoMini, TagUnsync, HadStacked, FrameUnsync: Boolean;
+  Drop, ForceSanitizeRewrite, EchoMini, TagUnsync, HadStacked, FrameUnsync, FrameHasDLI: Boolean;
   Buffer: array[0..65535] of Byte;
 
   function Replaced(const ID: string): Boolean;
@@ -645,12 +657,7 @@ begin
     begin
       CheckStop(Stop);
       if Data[P] = #0 then
-      begin
-        for J := P to Length(Data) do
-          if Data[J] <> #0 then
-            raise Exception.Create('Padding ID3 inválido.');
         Break;
-      end;
       if P + 9 > Length(Data) then
         raise Exception.Create('Cabeçalho de quadro ID3 truncado.');
 
@@ -671,9 +678,10 @@ begin
       if Size > LongWord(Length(Data) - P - 9) then
         raise Exception.Create('Quadro ID3 truncado.');
 
-      { Allow benign status flags in byte 1 (Data[P+8], e.g. TLEN 0x40), and unsync flag ($02) on v2.4. }
+      { Allow benign status flags in byte 1 (Data[P+8], e.g. TLEN 0x40), and DLI/unsync ($01/$02) on v2.4. }
       FrameUnsync := (OrigVersion = 4) and ((Ord(Data[P + 9]) and $02) <> 0);
-      if not (((OrigVersion = 4) and ((Ord(Data[P + 9]) and not $02) = 0)) or
+      FrameHasDLI := (OrigVersion = 4) and ((Ord(Data[P + 9]) and $01) <> 0);
+      if not (((OrigVersion = 4) and ((Ord(Data[P + 9]) and not $03) = 0)) or
               ((OrigVersion = 3) and (Data[P + 9] = #0))) then
         raise Exception.Create('Quadro ID3 com flags especiais: gravação bloqueada.');
 
@@ -682,7 +690,16 @@ begin
          (FrameID = 'AENC') or (FrameID = 'GRID') then
         raise Exception.Create('Quadro ID3 dependente de estrutura: ' + FrameID);
 
-      FrameBody := Copy(Data, P + 10, Size);
+      BodyOff := 10;
+      BodySize := Size;
+      if FrameHasDLI then
+      begin
+        if BodySize < 4 then
+          raise Exception.Create('Quadro ID3v2.4 com DLI truncado.');
+        BodyOff := 14;
+        Dec(BodySize, 4);
+      end;
+      FrameBody := Copy(Data, P + BodyOff, BodySize);
       if FrameUnsync then
         FrameBody := DeUnsyncID3(FrameBody)
       else if TagUnsync then
@@ -746,7 +763,7 @@ begin
 
       if not Drop then
       begin
-        if (OrigVersion <> OutVersion) or (Data[P + 8] <> #0) or TagUnsync or FrameUnsync then
+        if (OrigVersion <> OutVersion) or (Data[P + 8] <> #0) or TagUnsync or FrameUnsync or FrameHasDLI then
         begin
           if (FrameID <> 'TXXX') and (OrigVersion = 4) and (OutVersion = 3) and
              (FrameID[1] = 'T') and (Length(FrameBody) >= 1) and (FrameBody[1] = #3) then
